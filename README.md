@@ -18,6 +18,7 @@ Claude ──OAuth (token)──▶ /mcp       ┘
 - Solo entra la cuenta de GitHub de `ALLOWED_LOGIN` (`wrangler.jsonc`).
 - El conector usa OAuth 2.1: al conectarlo, Claude te manda a TODO-AI, entras con GitHub y confirmas.
 - La web consulta un contador de cambios cada 4 s, así que ves al momento lo que hace el agente.
+- Las tareas se numeran por proyecto (#1, #2…). Si borras una, su número queda libre y lo recibe la siguiente tarea que crees.
 
 ### Reglas para el agente
 

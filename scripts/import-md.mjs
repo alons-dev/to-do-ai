@@ -35,11 +35,12 @@ const now = Date.now();
 const sql = [
   `INSERT INTO projects (id, name, kind, repo, description, position, created_at, updated_at) VALUES (${q(id)}, ${q(values.name)}, ${q(values.kind)}, ${q(values.repo)}, NULL, (SELECT COALESCE(MAX(position), 0) + 1 FROM projects), ${now}, ${now});`,
 ];
+let number = 0;
 doc.sections.forEach((s, i) => {
   sql.push(`INSERT INTO sections (project_id, name, position) VALUES (${q(id)}, ${q(s.name)}, ${i + 1});`);
   for (const t of s.tasks) {
     sql.push(
-      `INSERT INTO tasks (project_id, section_id, text, status, p, c, rp, rc, created_by, created_at, updated_at) VALUES (${q(id)}, (SELECT MAX(id) FROM sections), ${q(t.text)}, ${q(t.status)}, ${q(t.p)}, ${q(t.c)}, ${q(t.rp)}, ${q(t.rc)}, 'user', ${now}, ${now});`,
+      `INSERT INTO tasks (project_id, section_id, number, text, status, p, c, rp, rc, created_by, created_at, updated_at) VALUES (${q(id)}, (SELECT MAX(id) FROM sections), ${++number}, ${q(t.text)}, ${q(t.status)}, ${q(t.p)}, ${q(t.c)}, ${q(t.rp)}, ${q(t.rc)}, 'user', ${now}, ${now});`,
     );
     for (const c of t.comments) {
       sql.push(`INSERT INTO comments (task_id, author, text, created_at) VALUES ((SELECT MAX(id) FROM tasks), ${q(c.author)}, ${q(c.text)}, ${now});`);

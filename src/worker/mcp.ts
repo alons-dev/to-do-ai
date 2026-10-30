@@ -11,7 +11,7 @@ import { NotFound, Store } from './store';
 export const INSTRUCTIONS = `TODO-AI is the owner's task board: one list per project, split into sections. Code projects are linked to a GitHub repo; life projects have no repo and are answered in comments.
 
 How to work with it:
-- When the owner asks about a project, call get_project first (list_projects if unsure of the name). Tasks are referenced as #id.
+- When the owner asks about a project, call get_project first (list_projects if unsure of the name). Tasks are numbered per project (#1, #2…): tools take the project and the task number.
 - When you start a task, set it to "doing". When you finish it, set it to "done" and add_comment with what you did: for code, the branch, PR link and checks you ran; for questions, the answer itself.
 - Never archive tasks: the owner reviews "done" tasks and archives them.
 - If you need something from the owner, ask in a comment and leave the task in "todo".
@@ -21,6 +21,8 @@ How to work with it:
 - Write task texts and comments in the owner's language (Spanish by default): short and direct.`;
 
 const level = z.number().int().min(0).max(3);
+const projectRef = z.string().describe('Project id or name');
+const taskRef = z.number().int().positive().describe('Task number within the project (#n)');
 const ok = (text: string) => ({ content: [{ type: 'text' as const, text }] });
 const fail = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
 
@@ -66,7 +68,7 @@ export function buildServer(store: Store) {
     'get_project',
     {
       title: 'Ver proyecto',
-      description: 'Get a project as Markdown: sections, tasks (#id, status, p/c/rp/rc, model to use) and their comments. Archived tasks are hidden unless include_archived is true.',
+      description: 'Get a project as Markdown: sections, tasks (#number, status, p/c/rp/rc, model to use) and their comments. Archived tasks are hidden unless include_archived is true.',
       inputSchema: {
         project: z.string().describe('Project id or name'),
         include_archived: z.boolean().optional(),
@@ -84,13 +86,13 @@ export function buildServer(store: Store) {
     {
       title: 'Ver tarea',
       description: 'Get one task with all its comments.',
-      inputSchema: { task_id: z.number().int().positive() },
+      inputSchema: { project: projectRef, task: taskRef },
       annotations: { readOnlyHint: true },
     },
-    safe(async ({ task_id }) => {
-      const t = await store.getTask(task_id);
+    safe(async ({ project, task }) => {
+      const t = await store.getTask(await store.taskId(await store.resolveProject(project), task));
       const lines = [
-        `#${t.id} ${t.text}`,
+        `#${t.number} ${t.text}`,
         `project: ${t.projectId} · section: ${t.sectionName} · status: ${t.status}`,
         `p=${t.p ?? '-'} c=${t.c ?? '-'} rp=${t.rp ?? '-'} rc=${t.rc ?? '-'}`,
         ...t.comments.map((c) => `- ${c.author === 'agent' ? 'Claude' : 'Owner'}: ${c.text}`),
@@ -136,8 +138,8 @@ export function buildServer(store: Store) {
     safe(async ({ project, text, section, rp, rc }) => {
       const projectId = await store.resolveProject(project);
       const sectionId = section ? await store.sectionByName(projectId, section) : await store.firstSection(projectId);
-      const id = await store.addTask(sectionId, { text, rp, rc, createdBy: 'agent' });
-      return ok(`Added task #${id}.`);
+      const { number } = await store.addTask(sectionId, { text, rp, rc, createdBy: 'agent' });
+      return ok(`Added task #${number}.`);
     }),
   );
 
@@ -147,7 +149,8 @@ export function buildServer(store: Store) {
       title: 'Actualizar tarea',
       description: 'Change a task: status (todo, doing, done — never archived), text, section, or your suggestions rp / rc. Priority p and complexity c belong to the owner.',
       inputSchema: {
-        task_id: z.number().int().positive(),
+        project: projectRef,
+        task: taskRef,
         status: z.enum(['todo', 'doing', 'done']).optional(),
         text: z.string().trim().min(1).max(2000).optional(),
         section: z.string().trim().min(1).max(80).optional().describe('Move to this section (created if missing)'),
@@ -155,11 +158,12 @@ export function buildServer(store: Store) {
         rc: level.optional(),
       },
     },
-    safe(async ({ task_id, status, text, section, rp, rc }) => {
-      const task = await store.getTask(task_id);
-      const sectionId = section ? await store.sectionByName(task.projectId, section) : undefined;
-      await store.updateTask(task_id, { status, text, sectionId, rp, rc });
-      return ok(`Updated task #${task_id}${status ? ` → ${status}` : ''}.`);
+    safe(async ({ project, task, status, text, section, rp, rc }) => {
+      const projectId = await store.resolveProject(project);
+      const id = await store.taskId(projectId, task);
+      const sectionId = section ? await store.sectionByName(projectId, section) : undefined;
+      await store.updateTask(id, { status, text, sectionId, rp, rc });
+      return ok(`Updated task #${task}${status ? ` → ${status}` : ''}.`);
     }),
   );
 
@@ -168,11 +172,11 @@ export function buildServer(store: Store) {
     {
       title: 'Comentar',
       description: 'Add a comment to a task: progress, the answer to a question, a PR link, or a question for the owner.',
-      inputSchema: { task_id: z.number().int().positive(), text: z.string().trim().min(1).max(10000) },
+      inputSchema: { project: projectRef, task: taskRef, text: z.string().trim().min(1).max(10000) },
     },
-    safe(async ({ task_id, text }) => {
-      await store.addComment(task_id, 'agent', text);
-      return ok(`Commented on task #${task_id}.`);
+    safe(async ({ project, task, text }) => {
+      await store.addComment(await store.taskId(await store.resolveProject(project), task), 'agent', text);
+      return ok(`Commented on task #${task}.`);
     }),
   );
 

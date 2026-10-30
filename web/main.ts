@@ -76,10 +76,10 @@ const activeFilters = () => view.p.length + view.c.length + view.by.length;
 const matches = (t: Task) =>
   (!view.p.length || view.p.includes(t.p ?? 'none')) && (!view.c.length || view.c.includes(t.c ?? 'none')) && (!view.by.length || view.by.includes(t.createdBy));
 /** Sin valor, al final; a igualdad, por número. */
-const byLevel = (k: 'p' | 'c') => (a: Task, b: Task) => (has(a[k]) ? a[k]! : 9) - (has(b[k]) ? b[k]! : 9) || a.id - b.id;
+const byLevel = (k: 'p' | 'c') => (a: Task, b: Task) => (has(a[k]) ? a[k]! : 9) - (has(b[k]) ? b[k]! : 9) || a.number - b.number;
 const SORTS: Record<SortKey, [string, (a: Task, b: Task) => number]> = {
-  id: ['# ascendente', (a, b) => a.id - b.id],
-  'id-desc': ['# descendente', (a, b) => b.id - a.id],
+  id: ['# ascendente', (a, b) => a.number - b.number],
+  'id-desc': ['# descendente', (a, b) => b.number - a.number],
   p: ['Prioridad', byLevel('p')],
   c: ['Complejidad', byLevel('c')],
   updated: ['Último cambio', (a, b) => b.updatedAt - a.updatedAt],
@@ -407,7 +407,7 @@ function focusComment(taskId: number) {
 }
 
 function taskItem(task: Task) {
-  const textNode = el('div', { class: 'text', title: 'Clic para editar' }, el('span', { class: 'task-id' }, '#' + task.id), rich(task.text));
+  const textNode = el('div', { class: 'text', title: 'Clic para editar' }, el('span', { class: 'task-id' }, '#' + task.number), rich(task.text));
   textNode.addEventListener('click', (e) => {
     if ((e.target as HTMLElement).tagName === 'A') return;
     inlineEdit(textNode, task.text, (v) => patchTask(task, { text: v }));

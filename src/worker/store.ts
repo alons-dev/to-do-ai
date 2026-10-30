@@ -17,6 +17,7 @@ interface ProjectRow {
 }
 interface TaskRow {
   id: number;
+  number: number;
   project_id: string;
   section_id: number;
   text: string;
@@ -50,6 +51,7 @@ const toProject = (r: ProjectRow) => ({
 const toComment = (r: CommentRow): Comment => ({ id: r.id, author: r.author, text: r.text, createdAt: r.created_at });
 const toTask = (r: TaskRow, comments: Comment[]): Task => ({
   id: r.id,
+  number: r.number,
   sectionId: r.section_id,
   text: r.text,
   status: r.status,
@@ -235,20 +237,32 @@ export class Store {
 
   // ── Tareas ──
 
-  async addTask(sectionId: number, t: NewTask): Promise<number> {
+  /** Crea la tarea con el número libre más bajo del proyecto (el de una tarea borrada vuelve a usarse). */
+  async addTask(sectionId: number, t: NewTask): Promise<{ id: number; number: number }> {
     const projectId = await this.sectionProject(sectionId);
     const now = Date.now();
     const [res] = await this.db.batch([
       this.db
         .prepare(
-          `INSERT INTO tasks (project_id, section_id, text, status, p, c, rp, rc, created_by, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+          `INSERT INTO tasks (project_id, section_id, number, text, status, p, c, rp, rc, created_by, created_at, updated_at)
+           VALUES (?1, ?2, (
+             SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM tasks WHERE project_id = ?1 AND number = 1) THEN 1
+               ELSE (SELECT MIN(a.number) + 1 FROM tasks a WHERE a.project_id = ?1
+                     AND NOT EXISTS (SELECT 1 FROM tasks b WHERE b.project_id = ?1 AND b.number = a.number + 1)) END
+           ), ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10) RETURNING id, number`,
         )
-        .bind(projectId, sectionId, t.text, t.status ?? 'todo', t.p ?? null, t.c ?? null, t.rp ?? null, t.rc ?? null, t.createdBy, now, now),
+        .bind(projectId, sectionId, t.text, t.status ?? 'todo', t.p ?? null, t.c ?? null, t.rp ?? null, t.rc ?? null, t.createdBy, now),
       this.touch(projectId, now),
       this.bump(),
     ]);
-    return (res.results[0] as { id: number }).id;
+    return res.results[0] as { id: number; number: number };
+  }
+
+  /** Id interno de la tarea #number de un proyecto. */
+  async taskId(projectId: string, number: number): Promise<number> {
+    const id = await this.db.prepare('SELECT id FROM tasks WHERE project_id = ? AND number = ?').bind(projectId, number).first<number>('id');
+    if (!id) throw new NotFound(`No existe la tarea #${number} en este proyecto`);
+    return id;
   }
 
   async getTask(id: number): Promise<Task & { projectId: string; sectionName: string }> {
@@ -257,7 +271,7 @@ export class Store {
       this.db.prepare('SELECT * FROM comments WHERE task_id = ? ORDER BY id').bind(id),
     ]);
     const row = task.results[0] as unknown as (TaskRow & { section_name: string }) | undefined;
-    if (!row) throw new NotFound(`No existe la tarea #${id}`);
+    if (!row) throw new NotFound('No existe esa tarea');
     return { ...toTask(row, (comments.results as unknown as CommentRow[]).map(toComment)), projectId: row.project_id, sectionName: row.section_name };
   }
 
