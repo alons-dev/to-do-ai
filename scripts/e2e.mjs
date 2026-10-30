@@ -182,6 +182,35 @@ assert.equal((await api('DELETE', '/tasks/' + task.id)).status, 200); // la #1
 assert.equal((await api('POST', `/sections/${sectionId}/tasks`, { text: 'Ocupa el hueco' })).data.number, 1);
 assert.equal((await api('POST', `/sections/${sectionId}/tasks`, { text: 'Siguiente' })).data.number, 4);
 
+step('arrastrar: los # se reparten para seguir el nuevo orden');
+const layout = async () => {
+  const d = (await api('GET', '/projects/' + pid)).data;
+  return Object.fromEntries(d.sections.flatMap((s) => s.tasks.map((x) => [x.text, { id: x.id, number: x.number, sectionId: s.id }])));
+};
+let L = await layout();
+const otherSection = L['Tarea del agente'].sectionId;
+const move = (text, body) => api('POST', `/tasks/${L[text].id}/move`, body);
+// #4 antes de #1, en su categoría: todos los de en medio suben un puesto.
+assert.equal((await move('Siguiente', { sectionId, anchor: { id: L['Ocupa el hueco'].id, place: 'before' } })).status, 200);
+L = await layout();
+assert.deepEqual(['Siguiente', 'Ocupa el hueco', 'Tarea del agente', 'Tercera'].map((x) => L[x].number), [1, 2, 3, 4]);
+// A otra categoría, antes de una tarea concreta.
+await move('Tercera', { sectionId: otherSection, anchor: { id: L['Tarea del agente'].id, place: 'before' } });
+L = await layout();
+assert.deepEqual([L['Tercera'].number, L['Tarea del agente'].number, L['Tercera'].sectionId], [3, 4, otherSection]);
+// Con un hueco (#2 borrada), el hueco se queda donde está.
+await api('DELETE', '/tasks/' + L['Ocupa el hueco'].id);
+await move('Tarea del agente', { sectionId: otherSection, anchor: { id: L['Siguiente'].id, place: 'before' } });
+L = await layout();
+assert.deepEqual(['Tarea del agente', 'Siguiente', 'Tercera'].map((x) => L[x].number), [1, 3, 4]);
+// Sin ancla solo cambia de categoría y conserva su #.
+await move('Tercera', { sectionId });
+L = await layout();
+assert.deepEqual([L['Tercera'].number, L['Tercera'].sectionId], [4, sectionId]);
+assert.equal((await move('Tercera', { sectionId: 999999 })).status, 404);
+assert.equal((await move('Tercera', { sectionId, anchor: { id: 999999, place: 'after' } })).status, 404);
+assert.equal((await move('Tercera', { sectionId, anchor: { id: 1, place: 'encima' } })).status, 400);
+
 step('token caducado o falso: 401');
 assert.equal((await fetch(BASE + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer nope' } })).status, 401);
 

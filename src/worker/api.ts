@@ -1,7 +1,7 @@
 // API de la web (sesión con cookie). Solo JSON y del mismo origen: así ninguna otra web puede escribir.
 
 import { z } from 'zod';
-import { commentInput, projectInput, projectPatch, sectionInput, taskInput, taskPatch } from '../shared/schemas';
+import { commentInput, projectInput, projectPatch, sectionInput, taskInput, taskMove, taskPatch } from '../shared/schemas';
 import { currentLogin } from './auth';
 import type { Env } from './env';
 import { NotFound, Store } from './store';
@@ -52,6 +52,11 @@ const routes: [string, RegExp, Handler][] = [
   }],
   ['PATCH', /^\/api\/tasks\/(\d+)$/, async ({ store, request, params }) => {
     await store.updateTask(Number(params[0]), await body(request, taskPatch));
+    return json({ ok: true });
+  }],
+  ['POST', /^\/api\/tasks\/(\d+)\/move$/, async ({ store, request, params }) => {
+    const { sectionId, anchor } = await body(request, taskMove);
+    await store.moveTask(Number(params[0]), sectionId, anchor);
     return json({ ok: true });
   }],
   ['DELETE', /^\/api\/tasks\/(\d+)$/, async ({ store, params }) => {

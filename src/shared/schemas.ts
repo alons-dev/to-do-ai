@@ -35,4 +35,9 @@ export const taskPatch = z.object({
   c: level.optional(),
   sectionId: z.number().int().positive().optional(),
 });
+/** Arrastrar: categoría de destino y, opcionalmente, la tarea junto a la que se suelta. */
+export const taskMove = z.object({
+  sectionId: z.number().int().positive(),
+  anchor: z.object({ id: z.number().int().positive(), place: z.enum(['before', 'after']) }).optional(),
+});
 export const commentInput = z.object({ text: text(10000) });

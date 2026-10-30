@@ -225,7 +225,7 @@ window.addEventListener('hashchange', route);
 
 // Cambios hechos fuera (el agente, otro dispositivo): se recarga si no estás escribiendo ni con un menú abierto.
 setInterval(async () => {
-  if (document.hidden || !$('login').hidden || menu || document.querySelector('.overlay, .icon.del.armed')) return;
+  if (document.hidden || !$('login').hidden || menu || drag || document.querySelector('.overlay, .icon.del.armed')) return;
   const typing = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].some(
     (i) => i.value.trim() && (i.classList.contains('edit') || i === document.activeElement),
   );
@@ -433,7 +433,7 @@ function taskItem(task: Task) {
       deleteButton('Eliminar tarea', () => change('DELETE', '/tasks/' + task.id)),
     ),
   );
-  const li = el('li', { class: 'task s-' + task.status }, row);
+  const li = el('li', { class: 'task s-' + task.status, 'data-task-id': task.id }, row);
   if (expanded.has(task.id)) {
     li.append(
       el(
@@ -582,7 +582,7 @@ function render() {
       const title = el('h2', {}, section.name);
       return el(
         'section',
-        { class: 'card' + (isFolded ? ' folded' : ''), id: 'sec-' + section.id },
+        { class: 'card' + (isFolded ? ' folded' : ''), id: 'sec-' + section.id, 'data-section-id': section.id },
         el(
           'div',
           { class: 'card-head', onclick: toggle },
@@ -736,5 +736,129 @@ $('logout-btn').addEventListener('click', async () => {
   await fetch('/auth/logout', { method: 'POST' });
   showLogin();
 });
+
+// ── Arrastrar tareas ──
+// Ratón: pulsar y mover. Táctil: mantener pulsado un momento y mover (así el desplazamiento normal sigue funcionando).
+// Al soltar entre dos tareas, los # se reparten para que el orden visible quede ascendente (o descendente).
+interface Drag {
+  taskId: number;
+  li: HTMLElement;
+  ghost: HTMLElement;
+  marker: HTMLElement;
+  offsetY: number;
+  target: { sectionId: number; anchor?: { id: number; place: 'before' | 'after' } } | null;
+}
+let drag: Drag | null = null;
+let pending: { e: PointerEvent; li: HTMLElement; timer?: ReturnType<typeof setTimeout> } | null = null;
+let suppressClick = false;
+const numberOrder = () => view.sort === 'id' || view.sort === 'id-desc';
+
+$('sections').addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || drag) return;
+  const t = e.target as HTMLElement;
+  if (t.closest('button, a, input, textarea, select, .details')) return;
+  const li = t.closest<HTMLElement>('li.task');
+  if (!li || li.querySelector('input.edit')) return;
+  pending = { e, li };
+  if (e.pointerType !== 'mouse') pending.timer = setTimeout(() => pending && startDrag(pending.e, pending.li), 350);
+});
+
+window.addEventListener('pointermove', (e) => {
+  if (pending && !drag) {
+    const moved = Math.hypot(e.clientX - pending.e.clientX, e.clientY - pending.e.clientY);
+    if (pending.e.pointerType === 'mouse' && moved > 6) startDrag(e, pending.li);
+    else if (pending.e.pointerType !== 'mouse' && moved > 10) cancelPending(); // estaba desplazando la página
+  }
+  if (drag) moveDrag(e);
+});
+window.addEventListener('pointerup', () => (drag ? endDrag(true) : cancelPending()));
+window.addEventListener('pointercancel', () => (drag ? endDrag(false) : cancelPending()));
+window.addEventListener('keydown', (e) => e.key === 'Escape' && drag && endDrag(false));
+// Mientras se arrastra con el dedo, la página no se desplaza.
+window.addEventListener('touchmove', (e) => drag && e.preventDefault(), { passive: false });
+// El clic que llega al soltar no debe abrir la edición del texto.
+document.addEventListener('click', (e) => {
+  if (!suppressClick) return;
+  suppressClick = false;
+  e.stopPropagation();
+  e.preventDefault();
+}, true);
+
+function cancelPending() {
+  if (pending?.timer) clearTimeout(pending.timer);
+  pending = null;
+}
+
+function startDrag(e: PointerEvent, li: HTMLElement) {
+  cancelPending();
+  closeMenu();
+  getSelection()?.removeAllRanges();
+  const rect = li.getBoundingClientRect();
+  const ghost = li.cloneNode(true) as HTMLElement;
+  ghost.classList.add('drag-ghost');
+  ghost.style.width = rect.width + 'px';
+  ghost.style.left = rect.left + 'px';
+  document.body.append(ghost);
+  li.classList.add('dragging');
+  drag = { taskId: Number(li.dataset.taskId), li, ghost, marker: el('li', { class: 'drop-marker' }), offsetY: e.clientY - rect.top, target: null };
+  navigator.vibrate?.(15);
+  moveDrag(e);
+}
+
+function moveDrag(e: PointerEvent) {
+  if (!drag) return;
+  drag.ghost.style.top = e.clientY - drag.offsetY + 'px';
+  // Desplaza la página si te acercas al borde.
+  const edge = 60;
+  if (e.clientY < edge) window.scrollBy(0, -12);
+  else if (e.clientY > window.innerHeight - edge) window.scrollBy(0, 12);
+
+  const under = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+  const card = under?.closest<HTMLElement>('section.card[data-section-id]');
+  if (!card) return;
+  const sectionId = Number(card.dataset.sectionId);
+  const over = under?.closest<HTMLElement>('li.task[data-task-id]');
+  const { li, marker } = drag;
+  const home = Number(li.closest<HTMLElement>('section.card')?.dataset.sectionId);
+  const asc = view.sort === 'id';
+  const list = card.classList.contains('folded') ? null : card.querySelector('ul');
+  document.querySelector('.drop-target')?.classList.remove('drop-target');
+  card.classList.add('drop-target');
+  if (over === li) {
+    // Sobre sí misma: se queda donde estaba.
+    marker.remove();
+    drag.target = null;
+  } else if (over && numberOrder()) {
+    const r = over.getBoundingClientRect();
+    const above = e.clientY < r.top + r.height / 2;
+    if (above) over.before(marker);
+    else over.after(marker);
+    // En orden descendente, «encima» en la lista es un # mayor.
+    drag.target = { sectionId, anchor: { id: Number(over.dataset.taskId), place: above === asc ? 'before' : 'after' } };
+  } else if (numberOrder()) {
+    // Dentro de la categoría pero fuera de sus tareas: al final de lo que se ve.
+    const last = [...card.querySelectorAll<HTMLElement>('li.task[data-task-id]')].filter((x) => x !== li).at(-1);
+    if (list) list.append(marker);
+    else marker.remove();
+    drag.target = last ? { sectionId, anchor: { id: Number(last.dataset.taskId), place: asc ? 'after' : 'before' } } : { sectionId };
+  } else {
+    // Ordenadas por otra cosa: solo cambia de categoría y conserva su #.
+    marker.remove();
+    drag.target = sectionId === home ? null : { sectionId };
+  }
+}
+
+function endDrag(drop: boolean) {
+  if (!drag) return;
+  const { taskId, li, ghost, marker, target } = drag;
+  drag = null;
+  ghost.remove();
+  marker.remove();
+  li.classList.remove('dragging');
+  document.querySelector('.drop-target')?.classList.remove('drop-target');
+  suppressClick = true;
+  setTimeout(() => (suppressClick = false), 0);
+  if (drop && target) change('POST', `/tasks/${taskId}/move`, target);
+}
 
 route();

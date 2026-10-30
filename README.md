@@ -19,6 +19,7 @@ Claude ──OAuth (token)──▶ /mcp       ┘
 - El conector usa OAuth 2.1: al conectarlo, Claude te manda a TODO-AI, entras con GitHub y confirmas.
 - La web consulta un contador de cambios cada 4 s, así que ves al momento lo que hace el agente.
 - Las tareas se numeran por proyecto (#1, #2…). Si borras una, su número queda libre y lo recibe la siguiente tarea que crees.
+- Puedes arrastrar una tarea a otro sitio o a otra categoría (con el dedo, mantén pulsado antes de moverla). Los # se reparten para seguir el orden de la lista; si ordenas por otra cosa, solo cambia de categoría.
 
 ### Reglas para el agente
 
