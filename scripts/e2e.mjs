@@ -102,6 +102,8 @@ const q = new URLSearchParams({
 const consent = await http('/authorize?' + q);
 assert.equal(consent.status, 200);
 const html = await consent.text();
+// Si la CSP no deja volver a la app, Chrome bloquea en silencio la redirección tras «Conectar».
+assert.match(consent.headers.get('Content-Security-Policy'), /form-action 'self' http:\/\/localhost:9999(;|$)/);
 assert.match(html, /Conectar E2E|¿Conectar E2E/);
 const handle = html.match(/name="handle" value="([^"]+)"/)[1];
 const approve = await http('/authorize', {

@@ -74,7 +74,10 @@ export async function handleAuth(request: Request, env: Env, url: URL): Promise<
   }
 
   if (url.pathname === '/auth/callback' && request.method === 'GET') {
-    const [state, next] = (cookie(request, LOGIN_COOKIE) ?? '').split('.');
+    // `next` puede llevar puntos (redirect_uri=https://claude.ai/…): se corta solo por el primero.
+    const saved = cookie(request, LOGIN_COOKIE) ?? '';
+    const dot = saved.indexOf('.');
+    const [state, next] = dot < 0 ? [saved, ''] : [saved.slice(0, dot), saved.slice(dot + 1)];
     const code = url.searchParams.get('code');
     if (!state || state !== url.searchParams.get('state') || !code) return denied('El enlace de acceso caducó. Vuelve a intentarlo.', 400);
     const tokenRes = await fetch('https://github.com/login/oauth/access_token', {

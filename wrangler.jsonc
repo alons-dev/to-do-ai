@@ -1,23 +1,51 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "todo-ai",
-  "main": "src/worker/index.ts",
-  "compatibility_date": "2026-10-01",
-  // global_fetch_strictly_public: lo exige el login de los conectores (documentos de metadatos de cliente).
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  "build": { "command": "npm run build:web", "watch_dir": "web" },
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/auth/*", "/authorize", "/oauth/*", "/mcp", "/mcp/*", "/.well-known/*"]
-  },
-  // Sin ids: `wrangler deploy` crea la base de datos y el KV la primera vez.
-  "d1_databases": [{ "binding": "DB", "database_name": "todo-ai", "migrations_dir": "migrations" }],
-  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
-  "vars": {
-    // Única cuenta de GitHub que puede entrar.
-    "ALLOWED_LOGIN": "alons-dev"
-  },
-  "observability": { "enabled": true }
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "todo-ai",
+	"main": "src/worker/index.ts",
+	"compatibility_date": "2026-10-01",
+	// global_fetch_strictly_public: lo exige el login de los conectores (documentos de metadatos de cliente).
+	"compatibility_flags": [
+		"nodejs_compat",
+		"global_fetch_strictly_public"
+	],
+	"build": {
+		"command": "npm run build:web",
+		"watch_dir": "web"
+	},
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": [
+			"/api/*",
+			"/auth/*",
+			"/authorize",
+			"/oauth/*",
+			"/mcp",
+			"/mcp/*",
+			"/.well-known/*"
+		]
+	},
+	// Ids que creó el primer `wrangler deploy` (no son secretos).
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "todo-ai",
+			"migrations_dir": "migrations",
+			"database_id": "778fe9bc-55e6-4b20-8372-3a3137d9077c"
+		}
+	],
+	"kv_namespaces": [
+		{
+			"binding": "OAUTH_KV",
+			"id": "25e15d5d86fa48d1ab1c8db4e65fe605"
+		}
+	],
+	"vars": {
+		// Única cuenta de GitHub que puede entrar.
+		"ALLOWED_LOGIN": "alons-dev"
+	},
+	"observability": {
+		"enabled": true
+	}
 }
