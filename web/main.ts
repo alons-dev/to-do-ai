@@ -9,6 +9,7 @@ import {
   PRIORITY,
   STATUS_LABEL,
   STATUSES,
+  type Author,
   type Counts,
   type ProjectDetail,
   type ProjectKind,
@@ -43,6 +44,46 @@ function rememberFolded() {
     localStorage.setItem(foldKey(), JSON.stringify([...folded]));
   } catch {}
 }
+
+// Orden y filtros del botón «Filtrar» (por proyecto, en este navegador). 'none' = sin valor.
+type Level = number | 'none';
+type SortKey = 'id' | 'id-desc' | 'p' | 'c' | 'updated';
+interface View {
+  sort: SortKey;
+  p: Level[];
+  c: Level[];
+  by: Author[];
+}
+const defaultView = (): View => ({ sort: 'id', p: [], c: [], by: [] });
+let view = defaultView();
+let toolsOpen = false;
+const viewKey = () => 'todo-ai-view:' + projectId;
+function loadView() {
+  try {
+    view = { ...defaultView(), ...JSON.parse(localStorage.getItem(viewKey()) || '{}') };
+  } catch {
+    view = defaultView();
+  }
+}
+function setView(changes: Partial<View>) {
+  view = { ...view, ...changes };
+  try {
+    localStorage.setItem(viewKey(), JSON.stringify(view));
+  } catch {}
+  render();
+}
+const activeFilters = () => view.p.length + view.c.length + view.by.length;
+const matches = (t: Task) =>
+  (!view.p.length || view.p.includes(t.p ?? 'none')) && (!view.c.length || view.c.includes(t.c ?? 'none')) && (!view.by.length || view.by.includes(t.createdBy));
+/** Sin valor, al final; a igualdad, por número. */
+const byLevel = (k: 'p' | 'c') => (a: Task, b: Task) => (has(a[k]) ? a[k]! : 9) - (has(b[k]) ? b[k]! : 9) || a.id - b.id;
+const SORTS: Record<SortKey, [string, (a: Task, b: Task) => number]> = {
+  id: ['# ascendente', (a, b) => a.id - b.id],
+  'id-desc': ['# descendente', (a, b) => b.id - a.id],
+  p: ['Prioridad', byLevel('p')],
+  c: ['Complejidad', byLevel('c')],
+  updated: ['Último cambio', (a, b) => b.updatedAt - a.updatedAt],
+};
 
 // ── DOM ──
 type Child = Node | string | null | undefined | false | Child[];
@@ -157,7 +198,11 @@ async function route() {
     filter = null;
     expanded.clear();
     closeMenu();
-    if (id) loadFolded();
+    if (id) {
+      loadFolded();
+      loadView();
+      toolsOpen = false;
+    }
   }
   $('home').hidden = !!id;
   $('project').hidden = !id;
@@ -372,8 +417,6 @@ function taskItem(task: Task) {
         el(
           'div',
           { class: 'meta' },
-          el('span', {}, 'Prioridad: ', el('b', {}, has(task.p) ? 'P' + task.p + ' · ' + PRIORITY[task.p] : 'sin valor'), has(task.rp) ? ' (sugerida P' + task.rp + ')' : ''),
-          el('span', {}, 'Complejidad: ', el('b', {}, has(task.c) ? 'C' + task.c + ' · ' + COMPLEXITY[task.c] : 'sin valor'), has(task.rc) ? ' (sugerida C' + task.rc + ')' : ''),
           el('span', {}, 'Modelo: ', el('b', {}, modelFor(task.c))),
         ),
         task.comments.map((c) =>
@@ -413,8 +456,6 @@ function addTaskRow(section: Section, status: Status) {
   return el('div', { class: 'add-row' }, '+', input, p, c);
 }
 
-/** Abiertas ordenadas por tu prioridad (sin prioridad, al final y en su orden). */
-const byPriority = (a: Task, b: Task) => (has(a.p) ? a.p : 9) - (has(b.p) ? b.p : 9);
 
 const progressBar = (counts: Counts) => {
   const total = counts.todo + counts.doing + counts.done + counts.archived || 1;
@@ -490,14 +531,17 @@ function render() {
     ),
   );
   $('bar').replaceChildren(...progressBar(counts));
+  renderTools();
 
   // Categorías: en «Todas», todas con sus tareas abiertas (también las vacías, para poder llenarlas);
   // en cada estado, solo las que tienen alguna tarea de ese estado. Se edita todo en cualquier filtro.
-  const shown = (section: Section) => section.tasks.filter((t) => (filter === null ? isOpen(t) : t.status === filter)).sort(byPriority);
-  const visible = d.sections.filter((s) => filter === null || shown(s).length);
+  const shown = (section: Section) =>
+    section.tasks.filter((t) => (filter === null ? isOpen(t) : t.status === filter) && matches(t)).sort(SORTS[view.sort][1]);
+  const narrowed = filter !== null || activeFilters() > 0;
+  const visible = d.sections.filter((s) => !narrowed || shown(s).length);
   const sectionsBox = $('sections');
   sectionsBox.replaceChildren(
-    ...(filter !== null && !visible.length ? [el('div', { class: 'empty' }, 'Nada con este estado.')] : []),
+    ...(narrowed && !visible.length ? [el('div', { class: 'empty' }, activeFilters() ? 'Ninguna tarea con estos filtros.' : 'Nada con este estado.')] : []),
     ...visible.map((section) => {
       const tasks = shown(section);
       const doneCount = section.tasks.filter((t) => t.status === 'done').length;
@@ -539,6 +583,38 @@ function render() {
         addTaskRow(section, filter ?? 'todo'),
       );
     }),
+  );
+}
+
+// ── Filtrar: orden, prioridad, complejidad y autor ──
+function renderTools() {
+  const n = activeFilters();
+  const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+  const option = (label: string, on: boolean, run: () => void, title?: string) =>
+    el('button', { class: 'chip' + (on ? ' on' : ''), title, onclick: run }, label);
+  const levels = (key: 'p' | 'c', letter: string, names: string[]) => [
+    ...names.map((name, i) => option(letter + i, view[key].includes(i), () => setView({ [key]: toggle(view[key], i) }), name)),
+    option('Sin valor', view[key].includes('none'), () => setView({ [key]: toggle(view[key], 'none' as Level) })),
+  ];
+  const row = (label: string, ...options: Child[]) => el('div', { class: 'tools-row' }, el('span', { class: 'tools-label' }, label), el('div', { class: 'tools-options' }, ...options));
+  $('tools').replaceChildren(
+    el(
+      'div',
+      { class: 'tools-bar' },
+      el('button', { class: 'chip' + (toolsOpen || n ? ' on' : ''), 'aria-expanded': String(toolsOpen), onclick: () => ((toolsOpen = !toolsOpen), render()) }, 'Filtrar', n ? el('b', {}, String(n)) : null),
+      view.sort !== 'id' ? el('span', { class: 'tools-note' }, 'Orden: ' + SORTS[view.sort][0]) : null,
+      n || view.sort !== 'id' ? el('button', { class: 'icon', onclick: () => setView(defaultView()) }, 'Quitar filtros') : null,
+    ),
+    toolsOpen
+      ? el(
+          'div',
+          { class: 'tools-panel' },
+          row('Ordenar por', ...(Object.keys(SORTS) as SortKey[]).map((k) => option(SORTS[k][0], view.sort === k, () => setView({ sort: k })))),
+          row('Prioridad', ...levels('p', 'P', PRIORITY)),
+          row('Complejidad', ...levels('c', 'C', COMPLEXITY)),
+          row('Creada por', option('Tú', view.by.includes('user'), () => setView({ by: toggle(view.by, 'user') })), option('IA', view.by.includes('agent'), () => setView({ by: toggle(view.by, 'agent') }))),
+        )
+      : '',
   );
 }
 
