@@ -24,6 +24,7 @@ export const sectionInput = z.object({ name: text(80) });
 /** Lo que el dueño puede cambiar de una tarea desde la web. */
 export const taskInput = z.object({
   text: text(2000),
+  status: z.enum(STATUSES).optional(),
   p: level.optional(),
   c: level.optional(),
 });

@@ -397,15 +397,16 @@ const when = (ms: number) => {
   return today ? d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('es', { day: 'numeric', month: 'short' });
 };
 
-function addTaskRow(section: Section) {
-  const input = el('input', { class: 'add', placeholder: 'Añadir tarea…' });
+/** La tarea nueva nace en el estado del filtro activo, para que se vea donde la añades. */
+function addTaskRow(section: Section, status: Status) {
+  const input = el('input', { class: 'add', placeholder: status === 'todo' ? 'Añadir tarea…' : `Añadir tarea (${STATUS_LABEL[status].toLowerCase()})…` });
   const p = levelSelect('P', PRIORITY);
   const c = levelSelect('C', COMPLEXITY);
   input.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing || !input.value.trim()) return;
     const text = input.value.trim();
     input.value = '';
-    change('POST', `/sections/${section.id}/tasks`, { text, p: selected(p), c: selected(c) }).then(() =>
+    change('POST', `/sections/${section.id}/tasks`, { text, status, p: selected(p), c: selected(c) }).then(() =>
       requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`#sec-${section.id} .add-row input.add`)?.focus()),
     );
   });
@@ -490,14 +491,16 @@ function render() {
   );
   $('bar').replaceChildren(...progressBar(counts));
 
-  // Categorías con sus tareas abiertas
+  // Categorías: en «Todas», las tareas abiertas; en cada estado, las de ese estado. Se edita todo en cualquier filtro.
   const sectionsBox = $('sections');
-  sectionsBox.hidden = filter === 'done' || filter === 'archived';
   sectionsBox.replaceChildren(
     ...d.sections.map((section) => {
-      const open = section.tasks.filter(isOpen);
-      const tasks = open.filter((t) => filter === null || t.status === filter).sort(byPriority);
+      const tasks = section.tasks.filter((t) => (filter === null ? isOpen(t) : t.status === filter)).sort(byPriority);
       const doneCount = section.tasks.filter((t) => t.status === 'done').length;
+      const count =
+        filter === null
+          ? tasks.length + ' abiertas' + (doneCount ? ' · ' + doneCount + ' por revisar' : '')
+          : tasks.length + (tasks.length === 1 ? ' tarea' : ' tareas');
       const isFolded = folded.has(section.id);
       const toggle = () => {
         isFolded ? folded.delete(section.id) : folded.add(section.id);
@@ -515,7 +518,7 @@ function render() {
           { class: 'card-head', onclick: toggle },
           el('span', { class: 'chev' }, '▾'),
           title,
-          el('span', { class: 'count' }, open.length + ' abiertas' + (doneCount ? ' · ' + doneCount + ' por revisar' : '')),
+          el('span', { class: 'count' }, count),
           el('button', { class: 'icon', title: 'Renombrar categoría', onclick: (e: Event) => {
             e.stopPropagation();
             inlineEdit(title, section.name, (name) => {
@@ -529,25 +532,10 @@ function render() {
           } }, '✕'),
         ),
         el('ul', {}, tasks.length ? tasks.map(taskItem) : el('li', { class: 'empty' }, filter ? 'Nada con este estado.' : 'Sin tareas abiertas.')),
-        filter === null ? addTaskRow(section) : null,
+        addTaskRow(section, filter ?? 'todo'),
       );
     }),
   );
-  $('new-section').hidden = filter !== null;
-
-  // Listas (esperan tu revisión) y archivadas: cada una en su filtro.
-  const zone = (status: Status, title: string, empty: string) => {
-    if (filter !== status) return [];
-    const groups = d.sections.filter((s) => s.tasks.some((t) => t.status === status));
-    return [
-      el('h3', { class: 'zone' }, `${title} (${counts[status]})`),
-      ...(groups.length
-        ? groups.map((s) => el('section', { class: 'card' }, el('div', { class: 'group' }, s.name), el('ul', {}, s.tasks.filter((t) => t.status === status).map(taskItem))))
-        : [el('div', { class: 'empty' }, empty)]),
-    ];
-  };
-  $('done-zone').replaceChildren(...zone('done', 'Listas · por revisar', 'Nada pendiente de revisar.'));
-  $('archive-zone').replaceChildren(...zone('archived', 'Archivadas', 'Nada archivado todavía.'));
 
   const legend = $('legend');
   legend.hidden = filter === null;

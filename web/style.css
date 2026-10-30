@@ -105,7 +105,6 @@ textarea.add { resize: none; field-sizing: content; min-height: 1.5em; max-heigh
 .menu button.cur { font-weight: 650; }
 .menu small { color: var(--muted); margin-left: auto; }
 
-h3.zone { font-size: 13px; color: var(--muted); font-weight: 600; margin: 28px 0 10px; }
 .group { font-size: 12px; color: var(--muted); padding: 10px 16px 4px; text-transform: uppercase; letter-spacing: .04em; }
 .empty { padding: 10px 16px; color: var(--muted); font-size: 13px; }
 .legend { font-size: 12px; color: var(--muted); margin-top: 32px; line-height: 1.8; }
