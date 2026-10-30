@@ -540,13 +540,6 @@ function render() {
       );
     }),
   );
-
-  const legend = $('legend');
-  legend.hidden = filter === null;
-  legend.replaceChildren(
-    el('div', {}, 'P0 urgente → P3 baja · C0 muy simple → C3 muy compleja. Con borde discontinuo: sugerencia del agente (no cuenta hasta que la eliges).'),
-    el('div', {}, `Modelo por complejidad: C0 ${MODEL[0]} · C1 ${MODEL[1]} · C2 ${MODEL[2]} · C3 ${MODEL[3]} · sin valor: ${DEFAULT_MODEL}.`),
-  );
 }
 
 $('new-section').addEventListener('click', () => {
