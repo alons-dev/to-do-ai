@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141619" media="(prefers-color-scheme: dark)">
+<title>TODO-AI</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <a class="back" id="back" href="#/">← Proyectos</a>
+      <h1 id="title">TODO-AI</h1>
+      <div class="subtitle" id="subtitle"></div>
+    </div>
+    <div class="header-right">
+      <span class="saved" id="saved"></span>
+      <button class="chip" id="connect-btn" hidden title="Conectar Claude">🔌<span class="wide"> Conectar Claude</span></button>
+      <button class="icon" id="logout-btn" hidden title="Cerrar sesión">Salir</button>
+    </div>
+  </header>
+  <div id="login" hidden>
+    <div class="login">
+      <p>Tus tareas y las de tus agentes, por proyecto.</p>
+      <a class="chip primary" href="/auth/login">Entrar con GitHub</a>
+    </div>
+  </div>
+  <div id="home" hidden>
+    <div class="projects" id="projects"></div>
+  </div>
+  <div id="project" hidden>
+    <div class="stats" id="stats"></div>
+    <div class="bar" id="bar"></div>
+    <div id="sections"></div>
+    <button class="chip" id="new-section">+ Nueva categoría</button>
+    <div id="done-zone"></div>
+    <div id="archive-zone"></div>
+    <div class="legend" id="legend"></div>
+  </div>
+</main>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

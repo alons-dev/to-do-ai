@@ -1,0 +1,186 @@
+// Prueba de punta a punta contra `npm run dev` (necesita DEV_LOGIN en .dev.vars).
+// Recorre la API de la web, sus protecciones y el conector MCP con su login OAuth completo.
+//   node scripts/e2e.mjs [http://localhost:8787]
+
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+
+const BASE = process.argv[2] ?? 'http://localhost:8787';
+const jar = new Map();
+
+async function http(path, init = {}) {
+  const headers = new Headers(init.headers);
+  if (jar.size) headers.set('Cookie', [...jar].map(([k, v]) => `${k}=${v}`).join('; '));
+  const res = await fetch(BASE + path, { ...init, headers, redirect: 'manual' });
+  for (const c of res.headers.getSetCookie()) {
+    const [pair, ...attrs] = c.split(';');
+    const [k, ...v] = pair.split('=');
+    if (attrs.some((a) => /max-age=0/i.test(a.trim()))) jar.delete(k.trim());
+    else jar.set(k.trim(), v.join('='));
+  }
+  return res;
+}
+
+const api = async (method, path, body, extra = {}) => {
+  const res = await http('/api' + path, {
+    method,
+    headers: method === 'GET' ? {} : { 'Content-Type': 'application/json', Origin: BASE, ...extra },
+    body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+  });
+  return { status: res.status, data: await res.json().catch(() => null) };
+};
+
+const step = (name) => console.log('·', name);
+
+// ── Web ──
+step('sin sesión: 401');
+assert.equal((await api('GET', '/projects')).status, 401);
+
+step('login local');
+const login = await http('/auth/login?next=/');
+assert.equal(login.status, 302);
+assert.ok(jar.has('__Host-todo_session'));
+assert.equal((await api('GET', '/me')).data.login, 'alons-dev');
+
+step('CSRF: sin Origin o sin JSON se rechaza');
+assert.equal((await http('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"name":"x"}' })).status, 403);
+assert.equal((await http('/api/projects', { method: 'POST', headers: { 'Content-Type': 'text/plain', Origin: BASE }, body: '{"name":"x"}' })).status, 415);
+assert.equal((await api('POST', '/projects', { name: 'x' }, { Origin: 'https://evil.example' })).status, 403);
+
+step('validación');
+assert.equal((await api('POST', '/projects', { name: '' })).status, 400);
+assert.equal((await api('POST', '/projects', { name: 'x', repo: 'no valido' })).status, 400);
+
+step('proyecto, categoría, tarea y comentario');
+const v0 = (await api('GET', '/version')).data.version;
+const { data: created } = await api('POST', '/projects', { name: 'Prueba E2E', kind: 'code', repo: 'alons-dev/demo' });
+const pid = created.id;
+let { data: detail } = await api('GET', '/projects/' + pid);
+assert.equal(detail.sections.length, 1);
+const sectionId = detail.sections[0].id;
+const { data: task } = await api('POST', `/sections/${sectionId}/tasks`, { text: 'Tarea del dueño', p: 1, c: 2 });
+assert.equal((await api('PATCH', '/tasks/' + task.id, { status: 'doing' })).status, 200);
+assert.equal((await api('PATCH', '/tasks/' + task.id, { p: 9 })).status, 400);
+await api('POST', `/tasks/${task.id}/comments`, { text: 'Comentario del dueño' });
+assert.ok((await api('GET', '/version')).data.version > v0, 'la versión sube con cada cambio');
+({ data: detail } = await api('GET', '/projects/' + pid));
+const t = detail.sections[0].tasks[0];
+assert.deepEqual([t.status, t.p, t.c, t.createdBy, t.comments[0].author], ['doing', 1, 2, 'user', 'user']);
+
+// ── Conector MCP: login OAuth (registro dinámico + PKCE) ──
+step('MCP sin token: 401 con el desafío OAuth');
+const noToken = await http('/mcp', { method: 'POST' });
+assert.equal(noToken.status, 401);
+assert.match(noToken.headers.get('WWW-Authenticate'), /resource_metadata=/);
+
+step('registro del cliente');
+const redirectUri = 'http://localhost:9999/callback';
+const reg = await (
+  await http('/oauth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_name: 'E2E', redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' }),
+  })
+).json();
+assert.ok(reg.client_id);
+
+step('autorizar: pantalla de permiso y aprobar');
+const verifier = randomBytes(32).toString('base64url');
+const challenge = createHash('sha256').update(verifier).digest('base64url');
+const q = new URLSearchParams({
+  response_type: 'code',
+  client_id: reg.client_id,
+  redirect_uri: redirectUri,
+  code_challenge: challenge,
+  code_challenge_method: 'S256',
+  state: 'xyz',
+  scope: 'tasks',
+  resource: BASE + '/mcp',
+});
+const consent = await http('/authorize?' + q);
+assert.equal(consent.status, 200);
+const html = await consent.text();
+assert.match(html, /Conectar E2E|¿Conectar E2E/);
+const handle = html.match(/name="handle" value="([^"]+)"/)[1];
+const approve = await http('/authorize', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: BASE },
+  body: new URLSearchParams({ handle, decision: 'approve' }),
+});
+assert.equal(approve.status, 302);
+const back = new URL(approve.headers.get('Location'));
+assert.equal(back.searchParams.get('state'), 'xyz');
+const code = back.searchParams.get('code');
+assert.ok(code);
+
+step('canjear el código por un token');
+const token = await (
+  await http('/oauth/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: reg.client_id, code_verifier: verifier, resource: BASE + '/mcp' }),
+  })
+).json();
+assert.ok(token.access_token, JSON.stringify(token));
+assert.ok(token.refresh_token);
+
+let rpcId = 0;
+let protocolVersion;
+async function mcp(method, params) {
+  const res = await fetch(BASE + '/mcp', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + token.access_token,
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      ...(protocolVersion ? { 'MCP-Protocol-Version': protocolVersion } : {}),
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method, params }),
+  });
+  assert.equal(res.status, 200, await res.clone().text());
+  const body = await res.json();
+  assert.ok(!body.error, JSON.stringify(body.error));
+  return body.result;
+}
+const call = async (name, args) => {
+  const r = await mcp('tools/call', { name, arguments: args });
+  return { text: r.content.map((c) => c.text).join('\n'), isError: !!r.isError };
+};
+
+step('MCP: initialize y herramientas');
+const init = await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
+protocolVersion = init.protocolVersion;
+assert.match(init.instructions, /Never archive/);
+const tools = (await mcp('tools/list', {})).tools.map((x) => x.name).sort();
+assert.deepEqual(tools, ['add_comment', 'add_task', 'create_project', 'get_project', 'get_task', 'list_projects', 'update_task']);
+
+step('MCP: el agente lee, crea, comenta y termina tareas');
+assert.match((await call('list_projects', {})).text, /Prueba E2E \(id: prueba-e2e/);
+const added = (await call('add_task', { project: 'prueba e2e', text: 'Tarea del agente', section: 'Nueva sección', rp: 0, rc: 1 })).text;
+const agentTaskId = Number(added.match(/#(\d+)/)[1]);
+assert.equal((await call('update_task', { task_id: agentTaskId, status: 'archived' })).isError, true, 'el agente no archiva');
+await call('update_task', { task_id: agentTaskId, status: 'doing' });
+await call('add_comment', { task_id: agentTaskId, text: 'Hecho en https://github.com/alons-dev/demo/pull/1' });
+await call('update_task', { task_id: agentTaskId, status: 'done' });
+const md = (await call('get_project', { project: pid })).text;
+assert.match(md, new RegExp(`- \\[x\\] #${agentTaskId} Tarea del agente <!-- rp=0 rc=1 -->`));
+assert.match(md, /Claude: Hecho en https:\/\/github.com/);
+assert.match(md, /modelo: Opus 5.5 · esfuerzo alto/, 'la tarea del dueño con c=2 indica su modelo');
+assert.equal((await call('get_task', { task_id: 999999 })).isError, true);
+
+step('la web ve lo que hizo el agente');
+({ data: detail } = await api('GET', '/projects/' + pid));
+const fromAgent = detail.sections.flatMap((s) => s.tasks).find((x) => x.id === agentTaskId);
+assert.deepEqual([fromAgent.status, fromAgent.p, fromAgent.c, fromAgent.rp, fromAgent.rc, fromAgent.createdBy], ['done', null, null, 0, 1, 'agent']);
+assert.equal(fromAgent.comments[0].author, 'agent');
+
+step('token caducado o falso: 401');
+assert.equal((await fetch(BASE + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer nope' } })).status, 401);
+
+step('limpieza');
+assert.equal((await api('DELETE', '/projects/' + pid)).status, 200);
+assert.equal((await api('GET', '/projects/' + pid)).status, 404);
+await http('/auth/logout', { method: 'POST' });
+assert.equal((await api('GET', '/projects')).status, 401);
+
+console.log('\nTodo OK');
