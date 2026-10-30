@@ -1,0 +1,56 @@
+# Publicar TODO-AI (Cloudflare, gratis)
+
+Solo hace falta una vez. Después, cada `npm run deploy` publica la versión nueva.
+
+## 1. Entrar en Cloudflare desde la terminal
+
+```bash
+npx wrangler login
+```
+
+Se abre el navegador para que autorices a Wrangler en tu cuenta de Cloudflare.
+
+## 2. Primera publicación
+
+```bash
+npm run deploy
+```
+
+La primera vez, Wrangler crea la base de datos D1 `todo-ai` y el KV del conector, y te pregunta el subdominio `workers.dev` si aún no tienes uno. Al terminar enseña la URL, del estilo `https://todo-ai.<tu-subdominio>.workers.dev`. Después aplica las migraciones.
+
+## 3. Login con GitHub
+
+1. En GitHub: **Settings › Developer settings › OAuth Apps › New OAuth App**.
+   - Application name: `TODO-AI`
+   - Homepage URL: `https://todo-ai.<tu-subdominio>.workers.dev`
+   - Authorization callback URL: `https://todo-ai.<tu-subdominio>.workers.dev/auth/callback`
+2. Copia el *Client ID* y genera un *Client secret*.
+3. Guárdalos como secretos del Worker (no van al repo):
+
+```bash
+npx wrangler secret put GITHUB_CLIENT_ID
+npx wrangler secret put GITHUB_CLIENT_SECRET
+```
+
+Solo puede entrar la cuenta de `ALLOWED_LOGIN` en `wrangler.jsonc`.
+
+## 4. Pasar tus listas
+
+```bash
+node scripts/import-md.mjs ../colony-tracker/TODO.md --name "Colony Tracker" --repo alons-dev/colony-tracker --remote
+```
+
+## 5. Instalar en el móvil
+
+Abre la URL en el móvil, entra con GitHub y elige **Añadir a pantalla de inicio** (Android: menú ⋮ › Instalar app).
+
+## 6. Conectar Claude
+
+En la web, pulsa **🔌 Conectar Claude** y sigue los pasos:
+
+- **Claude (web, escritorio y móvil):** Ajustes › Conectores › Añadir conector personalizado, con la URL `https://todo-ai.<tu-subdominio>.workers.dev/mcp`. Al conectar te pedirá entrar en TODO-AI y confirmar. Si lo añades en la web, también aparece en la app del móvil.
+- **Claude Code:** `claude mcp add --transport http todo-ai https://todo-ai.<tu-subdominio>.workers.dev/mcp`, y después `/mcp` para iniciar sesión.
+
+## Límites del plan gratuito
+
+Sobran para una persona: 100 000 peticiones al día en Workers, 5 GB y 5 millones de lecturas diarias en D1, y 1000 escrituras diarias en KV (solo las usa el login del conector).

@@ -1,0 +1,190 @@
+// Conector MCP: las herramientas con las que Claude (chat, móvil, Claude Code…) lee y actualiza las tareas.
+// Sin estado: cada petición crea su servidor y responde en JSON.
+
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { z } from 'zod';
+import { STATUS_LABEL, toMarkdown, type Status } from '../shared/model';
+import type { AuthProps, Env } from './env';
+import { NotFound, Store } from './store';
+
+export const INSTRUCTIONS = `TODO-AI is the owner's task board: one list per project, split into sections. Code projects are linked to a GitHub repo; life projects have no repo and are answered in comments.
+
+How to work with it:
+- When the owner asks about a project, call get_project first (list_projects if unsure of the name). Tasks are referenced as #id.
+- When you start a task, set it to "doing". When you finish it, set it to "done" and add_comment with what you did: for code, the branch, PR link and checks you ran; for questions, the answer itself.
+- Never archive tasks: the owner reviews "done" tasks and archives them.
+- If you need something from the owner, ask in a comment and leave the task in "todo".
+- Priority (p) and complexity (c) are set only by the owner. When you create a task, suggest them as rp / rc (0–3); never set p or c.
+- The model for a task comes from the owner's complexity c: no c → Opus 5.5 medium effort; c=0 → Haiku 5.5; c=1 → Sonnet 5.5; c=2 → Opus 5.5 high effort; c=3 → Opus 5.5 max effort. Suggestions (rc) don't count. Delegate to a subagent with that model/effort when you can; otherwise say which model the task calls for.
+- Add a task for every new piece of work that comes up while talking with the owner, in the section where it fits.
+- Write task texts and comments in the owner's language (Spanish by default): short and direct.`;
+
+const level = z.number().int().min(0).max(3);
+const ok = (text: string) => ({ content: [{ type: 'text' as const, text }] });
+const fail = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
+
+/** Los errores esperados vuelven al agente como texto, no como fallo del servidor. */
+const safe =
+  <A>(fn: (args: A) => Promise<ReturnType<typeof ok>>) =>
+  async (args: A) => {
+    try {
+      return await fn(args);
+    } catch (e) {
+      if (e instanceof NotFound) return fail(e.message);
+      throw e;
+    }
+  };
+
+export function buildServer(store: Store) {
+  const server = new McpServer({ name: 'todo-ai', version: '1.0.0' }, { instructions: INSTRUCTIONS });
+
+  server.registerTool(
+    'list_projects',
+    {
+      title: 'Ver proyectos',
+      description: 'List all projects with their id, type, repo and task counts.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    },
+    safe(async () => {
+      const projects = await store.listProjects();
+      if (!projects.length) return ok('No projects yet.');
+      return ok(
+        projects
+          .map((p) => {
+            const counts = (Object.keys(STATUS_LABEL) as Status[]).map((s) => `${STATUS_LABEL[s].toLowerCase()} ${p.counts[s]}`).join(', ');
+            const where = p.kind === 'code' ? (p.repo ? `code · https://github.com/${p.repo}` : 'code · no repo linked') : 'life';
+            return `- ${p.name} (id: ${p.id}) · ${where} · ${counts}`;
+          })
+          .join('\n'),
+      );
+    }),
+  );
+
+  server.registerTool(
+    'get_project',
+    {
+      title: 'Ver proyecto',
+      description: 'Get a project as Markdown: sections, tasks (#id, status, p/c/rp/rc, model to use) and their comments. Archived tasks are hidden unless include_archived is true.',
+      inputSchema: {
+        project: z.string().describe('Project id or name'),
+        include_archived: z.boolean().optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    safe(async ({ project, include_archived }) => {
+      const detail = await store.getProject(await store.resolveProject(project));
+      return ok(toMarkdown(detail, { archived: include_archived, models: true }));
+    }),
+  );
+
+  server.registerTool(
+    'get_task',
+    {
+      title: 'Ver tarea',
+      description: 'Get one task with all its comments.',
+      inputSchema: { task_id: z.number().int().positive() },
+      annotations: { readOnlyHint: true },
+    },
+    safe(async ({ task_id }) => {
+      const t = await store.getTask(task_id);
+      const lines = [
+        `#${t.id} ${t.text}`,
+        `project: ${t.projectId} · section: ${t.sectionName} · status: ${t.status}`,
+        `p=${t.p ?? '-'} c=${t.c ?? '-'} rp=${t.rp ?? '-'} rc=${t.rc ?? '-'}`,
+        ...t.comments.map((c) => `- ${c.author === 'agent' ? 'Claude' : 'Owner'}: ${c.text}`),
+      ];
+      return ok(lines.join('\n'));
+    }),
+  );
+
+  server.registerTool(
+    'create_project',
+    {
+      title: 'Crear proyecto',
+      description: 'Create a project. kind "code" for software (optionally linked to a GitHub repo "owner/name"), "life" for anything else. Optional sections to start with.',
+      inputSchema: {
+        name: z.string().trim().min(1).max(80),
+        kind: z.enum(['code', 'life']),
+        repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/).optional().describe('GitHub repo as owner/name'),
+        description: z.string().max(2000).optional().describe('Context for agents working on this project'),
+        sections: z.array(z.string().trim().min(1).max(80)).max(20).optional(),
+      },
+    },
+    safe(async ({ name, kind, repo, description, sections }) => {
+      const [first, ...rest] = sections?.length ? sections : ['Tareas'];
+      const id = await store.createProject({ name, kind, repo: repo ?? null, description: description ?? null }, first);
+      for (const s of rest) await store.addSection(id, s);
+      return ok(`Created project "${name}" (id: ${id}).`);
+    }),
+  );
+
+  server.registerTool(
+    'add_task',
+    {
+      title: 'Añadir tarea',
+      description: 'Add a task to a project. The section is created if it does not exist (default: the first section). Suggest priority rp and complexity rc (0–3).',
+      inputSchema: {
+        project: z.string().describe('Project id or name'),
+        text: z.string().trim().min(1).max(2000),
+        section: z.string().trim().min(1).max(80).optional(),
+        rp: level.optional().describe('Suggested priority: 0 urgent … 3 low'),
+        rc: level.optional().describe('Suggested complexity: 0 very simple … 3 very complex'),
+      },
+    },
+    safe(async ({ project, text, section, rp, rc }) => {
+      const projectId = await store.resolveProject(project);
+      const sectionId = section ? await store.sectionByName(projectId, section) : await store.firstSection(projectId);
+      const id = await store.addTask(sectionId, { text, rp, rc, createdBy: 'agent' });
+      return ok(`Added task #${id}.`);
+    }),
+  );
+
+  server.registerTool(
+    'update_task',
+    {
+      title: 'Actualizar tarea',
+      description: 'Change a task: status (todo, doing, done — never archived), text, section, or your suggestions rp / rc. Priority p and complexity c belong to the owner.',
+      inputSchema: {
+        task_id: z.number().int().positive(),
+        status: z.enum(['todo', 'doing', 'done']).optional(),
+        text: z.string().trim().min(1).max(2000).optional(),
+        section: z.string().trim().min(1).max(80).optional().describe('Move to this section (created if missing)'),
+        rp: level.optional(),
+        rc: level.optional(),
+      },
+    },
+    safe(async ({ task_id, status, text, section, rp, rc }) => {
+      const task = await store.getTask(task_id);
+      const sectionId = section ? await store.sectionByName(task.projectId, section) : undefined;
+      await store.updateTask(task_id, { status, text, sectionId, rp, rc });
+      return ok(`Updated task #${task_id}${status ? ` → ${status}` : ''}.`);
+    }),
+  );
+
+  server.registerTool(
+    'add_comment',
+    {
+      title: 'Comentar',
+      description: 'Add a comment to a task: progress, the answer to a question, a PR link, or a question for the owner.',
+      inputSchema: { task_id: z.number().int().positive(), text: z.string().trim().min(1).max(10000) },
+    },
+    safe(async ({ task_id, text }) => {
+      await store.addComment(task_id, 'agent', text);
+      return ok(`Commented on task #${task_id}.`);
+    }),
+  );
+
+  return server;
+}
+
+export const mcpHandler = {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext & { props: AuthProps }): Promise<Response> {
+    if (ctx.props?.login?.toLowerCase() !== env.ALLOWED_LOGIN.toLowerCase()) return new Response('Forbidden', { status: 403 });
+    const server = buildServer(new Store(env.DB));
+    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    await server.connect(transport);
+    return transport.handleRequest(request);
+  },
+};

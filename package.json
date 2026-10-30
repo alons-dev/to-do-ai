@@ -1,0 +1,28 @@
+{
+  "name": "to-do-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TODO-AI: listas de tareas por proyecto que gestionáis tú y tus agentes de IA",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply todo-ai --local && wrangler dev",
+    "build:web": "vite build",
+    "deploy": "wrangler deploy && wrangler d1 migrations apply todo-ai --remote",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "node scripts/e2e.mjs",
+    "import-md": "node scripts/import-md.mjs"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.2.4",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261030.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5",
+    "vitest": "^5.0.5",
+    "wrangler": "^4.156.0"
+  }
+}

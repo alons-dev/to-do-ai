@@ -1,0 +1,644 @@
+// TODO-AI · la web. Sin framework: el DOM se construye con `el()` (nunca innerHTML: el texto no se interpreta como HTML).
+
+import {
+  COMPLEXITY,
+  DEFAULT_MODEL,
+  emptyCounts,
+  MODEL,
+  modelFor,
+  PRIORITY,
+  STATUS_LABEL,
+  STATUSES,
+  type Counts,
+  type ProjectDetail,
+  type ProjectKind,
+  type ProjectSummary,
+  type Section,
+  type Status,
+  type Task,
+} from '../src/shared/model';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const has = (v: number | null | undefined): v is number => v !== null && v !== undefined;
+const isOpen = (t: Task) => t.status === 'todo' || t.status === 'doing';
+
+let projectId: string | null = null; // null = portada con los proyectos
+let projects: ProjectSummary[] = [];
+let detail: ProjectDetail | null = null;
+let version: number | null = null;
+let filter: Status | null = null;
+const expanded = new Set<number>(); // tareas con los detalles abiertos
+let folded = new Set<number>(); // categorías plegadas (por proyecto, en este navegador)
+
+const foldKey = () => 'todo-ai-folded:' + projectId;
+function loadFolded() {
+  try {
+    folded = new Set(JSON.parse(localStorage.getItem(foldKey()) || '[]'));
+  } catch {
+    folded = new Set();
+  }
+}
+function rememberFolded() {
+  try {
+    localStorage.setItem(foldKey(), JSON.stringify([...folded]));
+  } catch {}
+}
+
+// ── DOM ──
+type Child = Node | string | null | undefined | false | Child[];
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') node.className = String(v);
+    else if (k === 'style') node.style.cssText = String(v); // CSSOM: lo permite la CSP (un atributo style no)
+    else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v as EventListener);
+    else if (v !== undefined && v !== null && v !== false) node.setAttribute(k, v === true ? '' : String(v));
+  }
+  const add = (c: Child) => {
+    if (Array.isArray(c)) c.forEach(add);
+    else if (c !== null && c !== undefined && c !== false) node.append(c);
+  };
+  children.forEach(add);
+  return node;
+}
+
+/** Texto con `código` y enlaces. */
+function rich(text: string): Child[] {
+  return text
+    .split(/(`[^`]+`|https?:\/\/[^\s)]+)/g)
+    .filter(Boolean)
+    .map((part) => {
+      if (part[0] === '`') return el('code', {}, part.slice(1, -1));
+      if (/^https?:/.test(part)) return el('a', { href: part, target: '_blank', rel: 'noreferrer' }, part.replace(/^https?:\/\//, ''));
+      return part;
+    });
+}
+
+const dot = (status: Status) => el('span', { class: 'dot s-' + status });
+
+function setSaved(text: string, err = false) {
+  const s = $('saved');
+  s.textContent = text;
+  s.className = 'saved' + (err ? ' err' : '');
+}
+
+// ── Servidor ──
+class Unauthorized extends Error {}
+
+async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
+  const r = await fetch('/api' + path, {
+    method,
+    headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
+    body: body === undefined ? (method === 'GET' ? undefined : '{}') : JSON.stringify(body),
+  });
+  if (r.status === 401) throw new Unauthorized();
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((data as { error?: string }).error || 'Error ' + r.status);
+  return data as T;
+}
+
+/** Guarda un cambio y vuelve a pedir la lista (la fuente de verdad es el servidor). */
+let saving = Promise.resolve();
+function change(method: string, path: string, body?: unknown, after?: (result: any) => void) {
+  render();
+  setSaved('Guardando…');
+  saving = saving.then(async () => {
+    try {
+      const result = await api(method, path, body);
+      after?.(result);
+      await refresh();
+      setSaved('Guardado');
+    } catch (e) {
+      handleError(e);
+      await refresh().catch(() => {});
+    }
+  });
+  return saving;
+}
+
+function handleError(e: unknown) {
+  if (e instanceof Unauthorized) return showLogin();
+  setSaved(e instanceof Error ? e.message : 'No se pudo guardar', true);
+}
+
+async function refresh() {
+  const v = await api<{ version: number }>('GET', '/version');
+  version = v.version;
+  if (projectId) {
+    const id = projectId;
+    const d = await api<ProjectDetail>('GET', '/projects/' + id).catch((e) => {
+      if (e instanceof Unauthorized) throw e;
+      location.hash = '#/';
+      return null;
+    });
+    if (id !== projectId || !d) return;
+    detail = d;
+  } else {
+    projects = await api<ProjectSummary[]>('GET', '/projects');
+  }
+  render();
+}
+
+function showLogin() {
+  for (const id of ['home', 'project', 'back', 'connect-btn', 'logout-btn']) $(id).hidden = true;
+  $('login').hidden = false;
+  $('title').textContent = 'TODO-AI';
+  $('subtitle').replaceChildren();
+  setSaved('');
+}
+
+/** #/ = portada; #/p/<id> = lista de un proyecto. */
+async function route() {
+  const m = location.hash.match(/^#\/p\/([\w-]+)/);
+  const id = m ? m[1] : null;
+  if (id !== projectId) {
+    projectId = id;
+    detail = null;
+    filter = null;
+    expanded.clear();
+    closeMenu();
+    if (id) loadFolded();
+  }
+  $('home').hidden = !!id;
+  $('project').hidden = !id;
+  $('back').hidden = !id;
+  if (!id) {
+    $('title').textContent = 'Proyectos';
+    $('subtitle').replaceChildren();
+    document.title = 'TODO-AI';
+  }
+  try {
+    await refresh();
+    $('login').hidden = true;
+    $('connect-btn').hidden = false;
+    $('logout-btn').hidden = false;
+  } catch (e) {
+    handleError(e);
+  }
+}
+window.addEventListener('hashchange', route);
+
+// Cambios hechos fuera (el agente, otro dispositivo): se recarga si no estás escribiendo ni con un menú abierto.
+setInterval(async () => {
+  if (document.hidden || !$('login').hidden || menu || document.querySelector('.overlay')) return;
+  const typing = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].some(
+    (i) => i.value.trim() && (i.classList.contains('edit') || i === document.activeElement),
+  );
+  if (typing) return;
+  try {
+    const v = await api<{ version: number }>('GET', '/version');
+    if (v.version !== version) await refresh();
+    if ($('saved').classList.contains('err') && $('saved').textContent === 'Sin conexión') setSaved('');
+  } catch (e) {
+    if (e instanceof Unauthorized) showLogin();
+    else setSaved('Sin conexión', true);
+  }
+}, 4000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && $('login').hidden) refresh().catch(handleError);
+});
+
+// ── Edición en línea ──
+function inlineEdit(target: HTMLElement, value: string, onDone: (v: string) => void) {
+  const input = el('input', { class: 'edit', value });
+  let done = false;
+  const finish = (ok: boolean) => {
+    if (done) return;
+    done = true;
+    const v = input.value.trim();
+    if (ok && v && v !== value) onDone(v);
+    else render();
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') finish(true);
+    if (e.key === 'Escape') finish(false);
+  });
+  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('click', (e) => e.stopPropagation());
+  target.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
+function levelSelect(prefix: string, names: string[]) {
+  return el(
+    'select',
+    { title: prefix === 'P' ? 'Prioridad (opcional)' : 'Complejidad (opcional)' },
+    el('option', { value: '' }, prefix + ' –'),
+    names.map((n, i) => el('option', { value: String(i) }, prefix + i + ' · ' + n)),
+  );
+}
+const selected = (s: HTMLSelectElement) => (s.value === '' ? null : Number(s.value));
+
+// ── Menús ──
+let menu: HTMLElement | null = null;
+function closeMenu() {
+  menu?.remove();
+  menu = null;
+}
+document.addEventListener('click', (e) => {
+  if (menu && !menu.contains(e.target as Node)) closeMenu();
+});
+
+interface MenuItem {
+  label: string;
+  hint?: string;
+  dot?: Status;
+  current?: boolean;
+  run: () => void;
+}
+function popup(anchor: HTMLElement, title: string | null, items: MenuItem[]) {
+  closeMenu();
+  const r = anchor.getBoundingClientRect();
+  menu = el(
+    'div',
+    { class: 'menu' },
+    title ? el('div', { class: 'title' }, title) : null,
+    items.map((it) =>
+      el('button', { class: it.current ? 'cur' : '', onclick: () => (closeMenu(), it.run()) }, it.dot ? dot(it.dot) : null, it.label, it.hint ? el('small', {}, it.hint) : null),
+    ),
+  );
+  menu.style.top = r.bottom + window.scrollY + 4 + 'px';
+  document.body.append(menu);
+  // Que no se salga por la derecha en pantallas estrechas.
+  menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + window.scrollX + 'px';
+}
+
+const patchTask = (task: Task, changes: Partial<Pick<Task, 'text' | 'status' | 'p' | 'c' | 'sectionId'>>) => {
+  Object.assign(task, changes);
+  change('PATCH', '/tasks/' + task.id, changes);
+};
+
+function statusMenu(anchor: HTMLElement, task: Task) {
+  popup(anchor, null, STATUSES.map((s) => ({ label: STATUS_LABEL[s], dot: s, current: task.status === s, run: () => patchTask(task, { status: s }) })));
+}
+
+/** Prioridad o complejidad: solo las fija el dueño. La sugerencia del agente se acepta con un clic. */
+function levelMenu(anchor: HTMLElement, task: Task, field: 'p' | 'c') {
+  const isP = field === 'p';
+  const names = isP ? PRIORITY : COMPLEXITY;
+  const letter = isP ? 'P' : 'C';
+  const rec = isP ? task.rp : task.rc;
+  const items: MenuItem[] = [];
+  if (has(rec) && task[field] !== rec) items.push({ label: 'Usar sugerencia: ' + letter + rec, hint: names[rec], run: () => patchTask(task, { [field]: rec }) });
+  names.forEach((n, i) =>
+    items.push({ label: letter + i + ' · ' + n, hint: isP ? '' : MODEL[i], current: task[field] === i, run: () => patchTask(task, { [field]: i }) }),
+  );
+  items.push({ label: 'Sin valor', hint: isP ? '' : DEFAULT_MODEL, current: !has(task[field]), run: () => patchTask(task, { [field]: null }) });
+  popup(anchor, isP ? 'Prioridad' : 'Complejidad', items);
+}
+
+function levelBadge(task: Task, field: 'p' | 'c') {
+  const isP = field === 'p';
+  const v = task[field];
+  const rec = isP ? task.rp : task.rc;
+  const letter = isP ? 'P' : 'C';
+  const names = isP ? PRIORITY : COMPLEXITY;
+  let cls = 'lvl ' + field;
+  let text = letter + '–';
+  let title = (isP ? 'Prioridad' : 'Complejidad') + ': sin valor';
+  if (has(v)) {
+    cls += ' set';
+    text = letter + v;
+    title = (isP ? 'Prioridad: ' : 'Complejidad: ') + names[v];
+  } else if (has(rec)) {
+    cls += ' rec';
+    text = letter + rec;
+    title = 'Sugerencia del agente: ' + names[rec] + ' (clic para elegir)';
+  } else {
+    cls += ' none';
+  }
+  if (!isP) title += ' · Modelo: ' + modelFor(task.c);
+  const b = el('button', { class: cls, title, onclick: (e: Event) => (e.stopPropagation(), levelMenu(e.currentTarget as HTMLElement, task, field)) }, text);
+  if (isP && has(v)) b.style.setProperty('--lc', 'var(--p' + v + ')');
+  return b;
+}
+
+// ── Pintar ──
+function commentBox(task: Task) {
+  const input = el('textarea', { class: 'add', rows: 1, placeholder: 'Añadir comentario…' });
+  const send = () => {
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    change('POST', `/tasks/${task.id}/comments`, { text }).then(() => focusComment(task.id));
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      send();
+    }
+  });
+  return el('div', { class: 'add-row', 'data-task': task.id }, '+', input, el('button', { class: 'icon', title: 'Enviar', onclick: send }, 'Enviar'));
+}
+
+function focusComment(taskId: number) {
+  requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(`.add-row[data-task="${taskId}"] textarea`)?.focus());
+}
+
+function taskItem(task: Task) {
+  const textNode = el('div', { class: 'text', title: 'Clic para editar' }, el('span', { class: 'task-id' }, '#' + task.id), rich(task.text));
+  textNode.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).tagName === 'A') return;
+    inlineEdit(textNode, task.text, (v) => patchTask(task, { text: v }));
+  });
+  const n = task.comments.length;
+  const toggle = () => {
+    expanded.has(task.id) ? expanded.delete(task.id) : expanded.add(task.id);
+    render();
+  };
+  const row = el(
+    'div',
+    { class: 'row' },
+    el('button', { class: 'status-btn', title: 'Estado: ' + STATUS_LABEL[task.status], onclick: (e: Event) => (e.stopPropagation(), statusMenu(e.currentTarget as HTMLElement, task)) }, dot(task.status)),
+    el('div', { class: 'levels' }, levelBadge(task, 'p'), levelBadge(task, 'c')),
+    textNode,
+    el(
+      'div',
+      { class: 'actions' },
+      task.createdBy === 'agent' ? el('span', { class: 'tag agent', title: 'La creó el agente' }, 'IA') : null,
+      task.status === 'doing' ? el('span', { class: 'tag' }, 'En progreso') : null,
+      task.status === 'done' ? el('button', { class: 'icon archive', title: 'Revisada: pasar a archivadas', onclick: () => patchTask(task, { status: 'archived' }) }, 'Archivar') : null,
+      el('button', { class: 'icon', title: 'Detalles y comentarios', onclick: toggle }, n ? '💬 ' + n : '💬'),
+      el('button', { class: 'icon del', title: 'Eliminar tarea', onclick: () => confirm('¿Eliminar esta tarea?') && change('DELETE', '/tasks/' + task.id) }, '✕'),
+    ),
+  );
+  const li = el('li', { class: 'task s-' + task.status }, row);
+  if (expanded.has(task.id)) {
+    li.append(
+      el(
+        'div',
+        { class: 'details' },
+        el(
+          'div',
+          { class: 'meta' },
+          el('span', {}, 'Prioridad: ', el('b', {}, has(task.p) ? 'P' + task.p + ' · ' + PRIORITY[task.p] : 'sin valor'), has(task.rp) ? ' (sugerida P' + task.rp + ')' : ''),
+          el('span', {}, 'Complejidad: ', el('b', {}, has(task.c) ? 'C' + task.c + ' · ' + COMPLEXITY[task.c] : 'sin valor'), has(task.rc) ? ' (sugerida C' + task.rc + ')' : ''),
+          el('span', {}, 'Modelo: ', el('b', {}, modelFor(task.c))),
+        ),
+        task.comments.map((c) =>
+          el(
+            'div',
+            { class: 'comment' + (c.author === 'agent' ? ' agent' : '') },
+            el('div', { class: 'body' }, el('span', { class: 'who' }, (c.author === 'agent' ? 'Claude' : 'Tú') + ' · ' + when(c.createdAt)), rich(c.text)),
+            el('button', { class: 'icon', title: 'Eliminar comentario', onclick: () => confirm('¿Eliminar este comentario?') && change('DELETE', '/comments/' + c.id) }, '✕'),
+          ),
+        ),
+        commentBox(task),
+      ),
+    );
+  }
+  return li;
+}
+
+const when = (ms: number) => {
+  const d = new Date(ms);
+  const today = new Date().toDateString() === d.toDateString();
+  return today ? d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('es', { day: 'numeric', month: 'short' });
+};
+
+function addTaskRow(section: Section) {
+  const input = el('input', { class: 'add', placeholder: 'Añadir tarea…' });
+  const p = levelSelect('P', PRIORITY);
+  const c = levelSelect('C', COMPLEXITY);
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || !input.value.trim()) return;
+    const text = input.value.trim();
+    input.value = '';
+    change('POST', `/sections/${section.id}/tasks`, { text, p: selected(p), c: selected(c) }).then(() =>
+      requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`#sec-${section.id} .add-row input.add`)?.focus()),
+    );
+  });
+  return el('div', { class: 'add-row' }, '+', input, p, c);
+}
+
+/** Abiertas ordenadas por tu prioridad (sin prioridad, al final y en su orden). */
+const byPriority = (a: Task, b: Task) => (has(a.p) ? a.p : 9) - (has(b.p) ? b.p : 9);
+
+const progressBar = (counts: Counts) => {
+  const total = counts.todo + counts.doing + counts.done + counts.archived || 1;
+  return (['archived', 'done', 'doing'] as Status[]).map((s) =>
+    el('span', { style: `width:${(100 * counts[s]) / total}%;background:var(--${s === 'archived' ? 'done' : s})`, title: STATUS_LABEL[s] + ': ' + counts[s] }),
+  );
+};
+
+const KIND_LABEL: Record<ProjectKind, string> = { code: 'Código', life: 'Personal' };
+
+// ── Portada: proyectos ──
+function renderHome() {
+  const newInput = el('input', { class: 'add', placeholder: 'Nuevo proyecto…' });
+  const kind = el('select', { title: 'Tipo de proyecto' }, el('option', { value: 'code' }, 'Código'), el('option', { value: 'life' }, 'Personal'));
+  newInput.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || !newInput.value.trim()) return;
+    const name = newInput.value.trim();
+    newInput.value = '';
+    change('POST', '/projects', { name, kind: kind.value }, (r: { id: string }) => (location.hash = '#/p/' + r.id));
+  });
+  $('projects').replaceChildren(
+    ...projects.map((p) =>
+      el(
+        'div',
+        { class: 'project', role: 'link', tabindex: '0', onclick: () => (location.hash = '#/p/' + p.id), onkeydown: (e: KeyboardEvent) => e.key === 'Enter' && (location.hash = '#/p/' + p.id) },
+        el(
+          'div',
+          { class: 'project-head' },
+          el('h2', {}, p.name),
+          el('span', { class: 'kind' }, p.repo ?? KIND_LABEL[p.kind]),
+          el('button', { class: 'icon', title: 'Editar proyecto', onclick: (e: Event) => (e.stopPropagation(), projectDialog(p)) }, '✎'),
+          el('button', { class: 'icon del', title: 'Eliminar proyecto', onclick: (e: Event) => {
+            e.stopPropagation();
+            if (confirm(`¿Eliminar el proyecto «${p.name}» y todas sus tareas?`)) change('DELETE', '/projects/' + p.id);
+          } }, '✕'),
+        ),
+        el('div', { class: 'bar' }, progressBar(p.counts)),
+        el('div', { class: 'project-counts' }, STATUSES.map((s) => el('span', {}, dot(s), STATUS_LABEL[s] + ' ' + p.counts[s]))),
+      ),
+    ),
+    el('div', { class: 'new-project' }, el('div', { class: 'add-row' }, '+', newInput, kind)),
+  );
+}
+
+function renderHeader(d: ProjectDetail) {
+  const { project } = d;
+  $('title').textContent = project.name;
+  document.title = project.name + ' · TODO-AI';
+  $('subtitle').replaceChildren(
+    ...[
+    el('span', { class: 'kind' }, KIND_LABEL[project.kind]),
+    project.repo ? el('a', { href: 'https://github.com/' + project.repo, target: '_blank', rel: 'noreferrer' }, project.repo) : null,
+    el('button', { class: 'icon', title: 'Editar proyecto', onclick: () => projectDialog(project) }, '✎ Editar'),
+    project.description ? el('div', { class: 'desc' }, rich(project.description)) : null,
+    ].filter((n) => n !== null),
+  );
+}
+
+function render() {
+  if (!projectId) return renderHome();
+  if (!detail) return;
+  const d = detail;
+  renderHeader(d);
+  const all = d.sections.flatMap((s) => s.tasks);
+  const counts = emptyCounts();
+  for (const t of all) counts[t.status]++;
+
+  // Resumen y filtro
+  $('stats').replaceChildren(
+    el('button', { class: 'chip' + (filter === null ? ' on' : ''), onclick: () => ((filter = null), render()) }, 'Todas ', el('b', {}, String(counts.todo + counts.doing))),
+    ...STATUSES.map((s) =>
+      el('button', { class: 'chip' + (filter === s ? ' on' : ''), onclick: () => ((filter = filter === s ? null : s), render()) }, dot(s), STATUS_LABEL[s] + ' ', el('b', {}, String(counts[s]))),
+    ),
+  );
+  $('bar').replaceChildren(...progressBar(counts));
+
+  // Categorías con sus tareas abiertas
+  const sectionsBox = $('sections');
+  sectionsBox.hidden = filter === 'done' || filter === 'archived';
+  sectionsBox.replaceChildren(
+    ...d.sections.map((section) => {
+      const open = section.tasks.filter(isOpen);
+      const tasks = open.filter((t) => filter === null || t.status === filter).sort(byPriority);
+      const doneCount = section.tasks.filter((t) => t.status === 'done').length;
+      const isFolded = folded.has(section.id);
+      const toggle = () => {
+        isFolded ? folded.delete(section.id) : folded.add(section.id);
+        // Al plegar (y al volver a desplegar) los comentarios de la categoría quedan cerrados.
+        section.tasks.forEach((t) => expanded.delete(t.id));
+        rememberFolded();
+        render();
+      };
+      const title = el('h2', {}, section.name);
+      return el(
+        'section',
+        { class: 'card' + (isFolded ? ' folded' : ''), id: 'sec-' + section.id },
+        el(
+          'div',
+          { class: 'card-head', onclick: toggle },
+          el('span', { class: 'chev' }, '▾'),
+          title,
+          el('span', { class: 'count' }, open.length + ' abiertas' + (doneCount ? ' · ' + doneCount + ' por revisar' : '')),
+          el('button', { class: 'icon', title: 'Renombrar categoría', onclick: (e: Event) => {
+            e.stopPropagation();
+            inlineEdit(title, section.name, (name) => {
+              section.name = name;
+              change('PATCH', '/sections/' + section.id, { name });
+            });
+          } }, '✎'),
+          el('button', { class: 'icon del', title: 'Eliminar categoría', onclick: (e: Event) => {
+            e.stopPropagation();
+            if (confirm(`¿Eliminar la categoría «${section.name}» y sus ${section.tasks.length} tareas?`)) change('DELETE', '/sections/' + section.id);
+          } }, '✕'),
+        ),
+        el('ul', {}, tasks.length ? tasks.map(taskItem) : el('li', { class: 'empty' }, filter ? 'Nada con este estado.' : 'Sin tareas abiertas.')),
+        filter === null ? addTaskRow(section) : null,
+      );
+    }),
+  );
+  $('new-section').hidden = filter !== null;
+
+  // Listas (esperan tu revisión) y archivadas: cada una en su filtro.
+  const zone = (status: Status, title: string, empty: string) => {
+    if (filter !== status) return [];
+    const groups = d.sections.filter((s) => s.tasks.some((t) => t.status === status));
+    return [
+      el('h3', { class: 'zone' }, `${title} (${counts[status]})`),
+      ...(groups.length
+        ? groups.map((s) => el('section', { class: 'card' }, el('div', { class: 'group' }, s.name), el('ul', {}, s.tasks.filter((t) => t.status === status).map(taskItem))))
+        : [el('div', { class: 'empty' }, empty)]),
+    ];
+  };
+  $('done-zone').replaceChildren(...zone('done', 'Listas · por revisar', 'Nada pendiente de revisar.'));
+  $('archive-zone').replaceChildren(...zone('archived', 'Archivadas', 'Nada archivado todavía.'));
+
+  const legend = $('legend');
+  legend.hidden = filter === null;
+  legend.replaceChildren(
+    el('div', {}, 'P0 urgente → P3 baja · C0 muy simple → C3 muy compleja. Con borde discontinuo: sugerencia del agente (no cuenta hasta que la eliges).'),
+    el('div', {}, `Modelo por complejidad: C0 ${MODEL[0]} · C1 ${MODEL[1]} · C2 ${MODEL[2]} · C3 ${MODEL[3]} · sin valor: ${DEFAULT_MODEL}.`),
+  );
+}
+
+$('new-section').addEventListener('click', () => {
+  const name = prompt('Nombre de la categoría');
+  if (name?.trim() && projectId) change('POST', `/projects/${projectId}/sections`, { name: name.trim() });
+});
+
+// ── Diálogos ──
+function dialog(...content: Child[]) {
+  const box = el('div', { class: 'dialog', role: 'dialog' }, ...content);
+  const overlay = el('div', { class: 'overlay' }, box);
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener('keydown', onKey);
+  };
+  const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close();
+  overlay.addEventListener('click', (e) => e.target === overlay && close());
+  document.addEventListener('keydown', onKey);
+  document.body.append(overlay);
+  return close;
+}
+
+function projectDialog(p: { id: string; name: string; kind: ProjectKind; repo: string | null; description: string | null }) {
+  const name = el('input', { value: p.name, maxlength: 80 });
+  const kind = el('select', {}, el('option', { value: 'code' }, 'Código'), el('option', { value: 'life' }, 'Personal'));
+  kind.value = p.kind;
+  const repo = el('input', { value: p.repo ?? '', placeholder: 'usuario/repositorio', autocapitalize: 'off', spellcheck: 'false' });
+  const description = el('textarea', { placeholder: 'Contexto para el agente: objetivo, cómo trabajar, enlaces…' });
+  description.value = p.description ?? '';
+  const repoRow = [el('label', {}, 'Repo de GitHub'), repo];
+  const syncKind = () => repoRow.forEach((n) => (n.hidden = kind.value !== 'code'));
+  kind.addEventListener('change', syncKind);
+  syncKind();
+  const save = () => {
+    const body = {
+      name: name.value.trim(),
+      kind: kind.value,
+      repo: kind.value === 'code' && repo.value.trim() ? repo.value.trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$|\/$/g, '') : null,
+      description: description.value.trim() || null,
+    };
+    if (!body.name) return name.focus();
+    close();
+    change('PATCH', '/projects/' + p.id, body);
+  };
+  const close = dialog(
+    el('h2', {}, 'Proyecto'),
+    el('label', {}, 'Nombre'),
+    name,
+    el('label', {}, 'Tipo'),
+    kind,
+    ...repoRow,
+    el('label', {}, 'Contexto'),
+    description,
+    el('div', { class: 'buttons' }, el('button', { class: 'chip', onclick: () => close() }, 'Cancelar'), el('button', { class: 'chip primary', onclick: save }, 'Guardar')),
+  );
+  name.focus();
+}
+
+function copyRow(text: string) {
+  const btn = el('button', { class: 'icon', onclick: async () => {
+    await navigator.clipboard.writeText(text).catch(() => {});
+    btn.textContent = 'Copiado';
+  } }, 'Copiar');
+  return el('div', { class: 'copy' }, el('code', {}, text), btn);
+}
+
+$('connect-btn').addEventListener('click', () => {
+  const url = location.origin + '/mcp';
+  const close = dialog(
+    el('h2', {}, 'Conectar Claude'),
+    el('p', {}, 'Con el conector, Claude lee tus proyectos, crea tareas, comenta y cambia estados desde cualquier chat.'),
+    copyRow(url),
+    el('h3', {}, 'Claude (web, escritorio y móvil)'),
+    el('ol', {}, el('li', {}, 'Ajustes › Conectores › Añadir conector personalizado.'), el('li', {}, 'Pega la URL y pulsa Conectar.'), el('li', {}, 'Acepta en TODO-AI. En el móvil aparece solo.')),
+    el('h3', {}, 'Claude Code'),
+    copyRow(`claude mcp add --transport http todo-ai ${url}`),
+    el('p', {}, 'Después, pídele por ejemplo: «Haz las tareas pendientes de Colony Tracker».'),
+    el('div', { class: 'buttons' }, el('button', { class: 'chip', onclick: () => close() }, 'Cerrar')),
+  );
+});
+
+$('logout-btn').addEventListener('click', async () => {
+  await fetch('/auth/logout', { method: 'POST' });
+  showLogin();
+});
+
+route();

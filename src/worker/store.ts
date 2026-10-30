@@ -1,0 +1,325 @@
+// Acceso a D1. Cada escritura sube el contador `version` en el mismo lote, para que la web recargue.
+
+import { emptyCounts, slug, STATUSES } from '../shared/model';
+import type { Author, Comment, ProjectDetail, ProjectKind, ProjectSummary, Section, Status, Task } from '../shared/model';
+
+export class NotFound extends Error {}
+
+interface ProjectRow {
+  id: string;
+  name: string;
+  kind: ProjectKind;
+  repo: string | null;
+  description: string | null;
+  position: number;
+  created_at: number;
+  updated_at: number;
+}
+interface TaskRow {
+  id: number;
+  project_id: string;
+  section_id: number;
+  text: string;
+  status: Status;
+  p: number | null;
+  c: number | null;
+  rp: number | null;
+  rc: number | null;
+  created_by: Author;
+  created_at: number;
+  updated_at: number;
+}
+interface CommentRow {
+  id: number;
+  task_id: number;
+  author: Author;
+  text: string;
+  created_at: number;
+}
+
+const toProject = (r: ProjectRow) => ({
+  id: r.id,
+  name: r.name,
+  kind: r.kind,
+  repo: r.repo,
+  description: r.description,
+  position: r.position,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+});
+const toComment = (r: CommentRow): Comment => ({ id: r.id, author: r.author, text: r.text, createdAt: r.created_at });
+const toTask = (r: TaskRow, comments: Comment[]): Task => ({
+  id: r.id,
+  sectionId: r.section_id,
+  text: r.text,
+  status: r.status,
+  p: r.p,
+  c: r.c,
+  rp: r.rp,
+  rc: r.rc,
+  createdBy: r.created_by,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+  comments,
+});
+
+export interface NewTask {
+  text: string;
+  status?: Status;
+  p?: number | null;
+  c?: number | null;
+  rp?: number | null;
+  rc?: number | null;
+  createdBy: Author;
+}
+
+export type TaskChanges = Partial<Pick<Task, 'text' | 'status' | 'p' | 'c' | 'rp' | 'rc' | 'sectionId'>>;
+
+export class Store {
+  constructor(private db: D1Database) {}
+
+  private bump() {
+    return this.db.prepare("UPDATE meta SET value = value + 1 WHERE key = 'version'");
+  }
+
+  private touch(projectId: string, now: number) {
+    return this.db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').bind(now, projectId);
+  }
+
+  async version(): Promise<number> {
+    return (await this.db.prepare("SELECT value FROM meta WHERE key = 'version'").first<number>('value')) ?? 0;
+  }
+
+  // ── Proyectos ──
+
+  async listProjects(): Promise<ProjectSummary[]> {
+    const [projects, counts] = await this.db.batch([
+      this.db.prepare('SELECT * FROM projects ORDER BY position, created_at'),
+      this.db.prepare('SELECT project_id, status, COUNT(*) AS n FROM tasks GROUP BY project_id, status'),
+    ]);
+    const byProject = new Map<string, ProjectSummary['counts']>();
+    for (const row of counts.results as { project_id: string; status: Status; n: number }[]) {
+      const c = byProject.get(row.project_id) ?? emptyCounts();
+      c[row.status] = row.n;
+      byProject.set(row.project_id, c);
+    }
+    return (projects.results as unknown as ProjectRow[]).map((r) => ({ ...toProject(r), counts: byProject.get(r.id) ?? emptyCounts() }));
+  }
+
+  async getProject(id: string): Promise<ProjectDetail> {
+    const [project, sections, tasks, comments] = await this.db.batch([
+      this.db.prepare('SELECT * FROM projects WHERE id = ?').bind(id),
+      this.db.prepare('SELECT id, name, position FROM sections WHERE project_id = ? ORDER BY position, id').bind(id),
+      this.db.prepare('SELECT * FROM tasks WHERE project_id = ? ORDER BY id').bind(id),
+      this.db
+        .prepare('SELECT c.* FROM comments c JOIN tasks t ON t.id = c.task_id WHERE t.project_id = ? ORDER BY c.id')
+        .bind(id),
+    ]);
+    const row = project.results[0] as unknown as ProjectRow | undefined;
+    if (!row) throw new NotFound('No existe ese proyecto');
+    const byTask = new Map<number, Comment[]>();
+    for (const c of comments.results as unknown as CommentRow[]) {
+      byTask.set(c.task_id, [...(byTask.get(c.task_id) ?? []), toComment(c)]);
+    }
+    const bySection = new Map<number, Task[]>();
+    for (const t of tasks.results as unknown as TaskRow[]) {
+      bySection.set(t.section_id, [...(bySection.get(t.section_id) ?? []), toTask(t, byTask.get(t.id) ?? [])]);
+    }
+    return {
+      project: toProject(row),
+      sections: (sections.results as unknown as Omit<Section, 'tasks'>[]).map((s) => ({ ...s, tasks: bySection.get(s.id) ?? [] })),
+    };
+  }
+
+  /** Busca por id o por nombre (sin distinguir mayúsculas), para que el agente pueda decir «Colony Tracker». */
+  async resolveProject(ref: string): Promise<string> {
+    const { results } = await this.db
+      .prepare('SELECT id FROM projects WHERE id = ?1 OR lower(name) = lower(?1) ORDER BY id = ?1 DESC')
+      .bind(ref.trim())
+      .all<{ id: string }>();
+    if (!results.length) throw new NotFound(`No existe el proyecto «${ref}». Usa list_projects para ver los que hay.`);
+    if (results.length > 1 && results[0].id !== ref.trim()) {
+      throw new NotFound(`Hay varios proyectos llamados «${ref}»: usa su id (${results.map((r) => r.id).join(', ')}).`);
+    }
+    return results[0].id;
+  }
+
+  async createProject(input: { name: string; kind: ProjectKind; repo?: string | null; description?: string | null }, firstSection = 'Tareas') {
+    const ids = await this.db.prepare('SELECT id FROM projects').all<{ id: string }>();
+    const id = slug(input.name, ids.results.map((r) => r.id));
+    const now = Date.now();
+    await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO projects (id, name, kind, repo, description, position, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM projects), ?, ?)`,
+        )
+        .bind(id, input.name, input.kind, input.repo ?? null, input.description ?? null, now, now),
+      this.db.prepare('INSERT INTO sections (project_id, name, position) VALUES (?, ?, 1)').bind(id, firstSection),
+      this.bump(),
+    ]);
+    return id;
+  }
+
+  async updateProject(id: string, patch: { name?: string; kind?: ProjectKind; repo?: string | null; description?: string | null }) {
+    const fields = (['name', 'kind', 'repo', 'description'] as const).filter((k) => patch[k] !== undefined).map((k) => [k, patch[k]] as const);
+    if (!fields.length) return;
+    const now = Date.now();
+    const [res] = await this.db.batch([
+      this.db
+        .prepare(`UPDATE projects SET ${fields.map(([k]) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
+        .bind(...fields.map(([, v]) => v ?? null), now, id),
+      this.bump(),
+    ]);
+    if (!res.meta.changes) throw new NotFound('No existe ese proyecto');
+  }
+
+  async deleteProject(id: string) {
+    const [res] = await this.db.batch([this.db.prepare('DELETE FROM projects WHERE id = ?').bind(id), this.bump()]);
+    if (!res.meta.changes) throw new NotFound('No existe ese proyecto');
+  }
+
+  // ── Categorías ──
+
+  async addSection(projectId: string, name: string): Promise<number> {
+    const now = Date.now();
+    const [res] = await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO sections (project_id, name, position)
+           VALUES (?1, ?2, (SELECT COALESCE(MAX(position), 0) + 1 FROM sections WHERE project_id = ?1)) RETURNING id`,
+        )
+        .bind(projectId, name),
+      this.touch(projectId, now),
+      this.bump(),
+    ]);
+    return (res.results[0] as { id: number }).id;
+  }
+
+  /** La categoría con ese nombre (sin distinguir mayúsculas) o una nueva. */
+  async sectionByName(projectId: string, name: string): Promise<number> {
+    const id = await this.db
+      .prepare('SELECT id FROM sections WHERE project_id = ? AND lower(name) = lower(?) LIMIT 1')
+      .bind(projectId, name.trim())
+      .first<number>('id');
+    return id ?? this.addSection(projectId, name.trim());
+  }
+
+  async firstSection(projectId: string): Promise<number> {
+    const id = await this.db
+      .prepare('SELECT id FROM sections WHERE project_id = ? ORDER BY position, id LIMIT 1')
+      .bind(projectId)
+      .first<number>('id');
+    return id ?? this.addSection(projectId, 'Tareas');
+  }
+
+  private async sectionProject(id: number): Promise<string> {
+    const projectId = await this.db.prepare('SELECT project_id FROM sections WHERE id = ?').bind(id).first<string>('project_id');
+    if (!projectId) throw new NotFound('No existe esa categoría');
+    return projectId;
+  }
+
+  async renameSection(id: number, name: string) {
+    const projectId = await this.sectionProject(id);
+    await this.db.batch([
+      this.db.prepare('UPDATE sections SET name = ? WHERE id = ?').bind(name, id),
+      this.touch(projectId, Date.now()),
+      this.bump(),
+    ]);
+  }
+
+  async deleteSection(id: number) {
+    const projectId = await this.sectionProject(id);
+    await this.db.batch([this.db.prepare('DELETE FROM sections WHERE id = ?').bind(id), this.touch(projectId, Date.now()), this.bump()]);
+  }
+
+  // ── Tareas ──
+
+  async addTask(sectionId: number, t: NewTask): Promise<number> {
+    const projectId = await this.sectionProject(sectionId);
+    const now = Date.now();
+    const [res] = await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO tasks (project_id, section_id, text, status, p, c, rp, rc, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        )
+        .bind(projectId, sectionId, t.text, t.status ?? 'todo', t.p ?? null, t.c ?? null, t.rp ?? null, t.rc ?? null, t.createdBy, now, now),
+      this.touch(projectId, now),
+      this.bump(),
+    ]);
+    return (res.results[0] as { id: number }).id;
+  }
+
+  async getTask(id: number): Promise<Task & { projectId: string; sectionName: string }> {
+    const [task, comments] = await this.db.batch([
+      this.db.prepare('SELECT t.*, s.name AS section_name FROM tasks t JOIN sections s ON s.id = t.section_id WHERE t.id = ?').bind(id),
+      this.db.prepare('SELECT * FROM comments WHERE task_id = ? ORDER BY id').bind(id),
+    ]);
+    const row = task.results[0] as unknown as (TaskRow & { section_name: string }) | undefined;
+    if (!row) throw new NotFound(`No existe la tarea #${id}`);
+    return { ...toTask(row, (comments.results as unknown as CommentRow[]).map(toComment)), projectId: row.project_id, sectionName: row.section_name };
+  }
+
+  async updateTask(id: number, changes: TaskChanges) {
+    const current = await this.getTask(id);
+    if (changes.sectionId !== undefined && (await this.sectionProject(changes.sectionId)) !== current.projectId) {
+      throw new NotFound('Esa categoría es de otro proyecto');
+    }
+    const columns: Record<keyof TaskChanges, string> = { text: 'text', status: 'status', p: 'p', c: 'c', rp: 'rp', rc: 'rc', sectionId: 'section_id' };
+    const fields = (Object.keys(columns) as (keyof TaskChanges)[]).filter((k) => changes[k] !== undefined);
+    if (!fields.length) return;
+    const now = Date.now();
+    await this.db.batch([
+      this.db
+        .prepare(`UPDATE tasks SET ${fields.map((k) => `${columns[k]} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
+        .bind(...fields.map((k) => changes[k] ?? null), now, id),
+      this.touch(current.projectId, now),
+      this.bump(),
+    ]);
+  }
+
+  async deleteTask(id: number) {
+    const { projectId } = await this.getTask(id);
+    await this.db.batch([this.db.prepare('DELETE FROM tasks WHERE id = ?').bind(id), this.touch(projectId, Date.now()), this.bump()]);
+  }
+
+  // ── Comentarios ──
+
+  async addComment(taskId: number, author: Author, text: string): Promise<number> {
+    const { projectId } = await this.getTask(taskId);
+    const now = Date.now();
+    const [res] = await this.db.batch([
+      this.db.prepare('INSERT INTO comments (task_id, author, text, created_at) VALUES (?, ?, ?, ?) RETURNING id').bind(taskId, author, text, now),
+      this.db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').bind(now, taskId),
+      this.touch(projectId, now),
+      this.bump(),
+    ]);
+    return (res.results[0] as { id: number }).id;
+  }
+
+  async deleteComment(id: number) {
+    const [res] = await this.db.batch([this.db.prepare('DELETE FROM comments WHERE id = ?').bind(id), this.bump()]);
+    if (!res.meta.changes) throw new NotFound('No existe ese comentario');
+  }
+
+  // ── Sesiones de la web ──
+
+  async createSession(tokenHash: string, login: string, ttlMs: number) {
+    const now = Date.now();
+    await this.db.batch([
+      this.db.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now),
+      this.db.prepare('INSERT INTO sessions (token_hash, login, created_at, expires_at) VALUES (?, ?, ?, ?)').bind(tokenHash, login, now, now + ttlMs),
+    ]);
+  }
+
+  sessionLogin(tokenHash: string): Promise<string | null> {
+    return this.db.prepare('SELECT login FROM sessions WHERE token_hash = ? AND expires_at > ?').bind(tokenHash, Date.now()).first<string>('login');
+  }
+
+  async deleteSession(tokenHash: string) {
+    await this.db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(tokenHash).run();
+  }
+}
+
+export const isStatus = (s: unknown): s is Status => (STATUSES as readonly unknown[]).includes(s);
