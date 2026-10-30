@@ -477,7 +477,7 @@ function openDraft(sectionId: number) {
   focusDraft();
 }
 
-const focusDraft = () => requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input.draft-input')?.focus());
+const focusDraft = () => document.querySelector<HTMLTextAreaElement>('.draft-input')?.focus();
 
 function createDraft(again: boolean) {
   if (!draft) return;
@@ -489,18 +489,42 @@ function createDraft(again: boolean) {
 }
 
 function draftItem(d: Draft) {
-  const input = el('input', { class: 'edit draft-input', value: d.text, placeholder: 'Escribe la tarea…' });
-  input.addEventListener('input', () => (d.text = input.value));
+  // Textarea que crece y parte las líneas igual que el texto de la tarea ya creada.
+  const input = el('textarea', { class: 'edit draft-input', rows: 1, placeholder: 'Escribe la tarea…' });
+  input.value = d.text;
+  const plus = el('button', { class: 'add-btn' + (d.text.trim() ? ' ready' : ''), type: 'button', title: 'Crear tarea', onclick: () => createDraft(true) }, '+');
+  // Que pulsar el «+» no quite el foco al texto (si no, contaría como salir).
+  plus.addEventListener('pointerdown', (e) => e.preventDefault());
+  input.addEventListener('input', () => {
+    // Una tarea es una sola línea: los saltos (al pegar) pasan a espacios.
+    if (input.value.includes('\n')) input.value = input.value.replace(/\s*\n\s*/g, ' ');
+    d.text = input.value;
+    plus.classList.toggle('ready', !!d.text.trim());
+    grow();
+  });
+  // Por si el navegador no admite `field-sizing: content`.
+  const grow = () => {
+    if (id.offsetWidth) input.style.textIndent = id.offsetWidth + 4 + 'px';
+    input.style.height = 'auto';
+    input.style.height = input.scrollHeight + 'px';
+  };
+  // El # que recibirá (el menor libre) va delante, y el texto arranca tras él como en la tarea creada.
+  const taken = new Set(detail?.sections.flatMap((s) => s.tasks.map((t) => t.number)));
+  let next = 1;
+  while (taken.has(next)) next++;
+  const id = el('span', { class: 'task-id' }, '#' + next);
+  requestAnimationFrame(grow); // cuando ya está en la página y tiene ancho
   input.addEventListener('keydown', (e) => {
     if (e.isComposing) return;
-    if (e.key === 'Enter') createDraft(true);
+    if (e.key === 'Enter') e.preventDefault(), createDraft(true);
     else if (e.key === 'Escape') (draft = null), render();
   });
   // Al salir: si hay texto se crea; si no, se descarta. Elegir P o C no cuenta como salir.
   input.addEventListener('blur', () =>
     setTimeout(() => {
-      if (draft !== d || menu || document.activeElement === input) return;
-      if (document.querySelector('input.draft-input') !== input) return; // ya se repintó
+      // Cambiar de ventana o de app no cuenta: al volver sigue a medio escribir.
+      if (draft !== d || menu || document.activeElement === input || !document.hasFocus() || document.hidden) return;
+      if (document.querySelector('.draft-input') !== input) return; // ya se repintó
       createDraft(false);
     }, 150),
   );
@@ -515,9 +539,11 @@ function draftItem(d: Draft) {
     el(
       'div',
       { class: 'row' },
-      el('span', { class: 'status-btn' }, dot(filter ?? 'todo')),
+      plus,
       el('div', { class: 'levels' }, levelBadge(d, 'p', set('p')), levelBadge(d, 'c', set('c'))),
-      el('div', { class: 'text' }, input),
+      el('div', { class: 'text draft-text' }, id, input),
+      // Hueco de 💬 y ✕, para que las líneas se partan donde lo harán al crearla.
+      el('div', { class: 'actions draft-space', 'aria-hidden': 'true' }, el('span', { class: 'icon' }, '💬'), el('span', { class: 'icon' }, '✕')),
     ),
   );
 }
@@ -823,7 +849,7 @@ $('sections').addEventListener('pointerdown', (e) => {
   const t = e.target as HTMLElement;
   if (t.closest('button, a, input, textarea, select, .details')) return;
   const li = t.closest<HTMLElement>('li.task');
-  if (!li || li.querySelector('input.edit')) return;
+  if (!li || li.classList.contains('draft') || li.querySelector('input.edit')) return;
   pending = { e, li };
   if (e.pointerType !== 'mouse') pending.timer = setTimeout(() => pending && startDrag(pending.e, pending.li), 350);
 });

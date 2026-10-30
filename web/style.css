@@ -113,8 +113,16 @@ textarea.add { resize: none; field-sizing: content; min-height: 1.5em; max-heigh
 .add-trigger .add-btn { color: var(--accent); cursor: pointer; margin-right: -2px; }
 .add-trigger:hover .add-btn, .add-trigger:active .add-btn, .add-trigger:focus-visible .add-btn { color: #fff; background: var(--accent); }
 .add-trigger:hover { color: var(--text); }
-li.task.draft .row { background: var(--hover); }
-input.draft-input::placeholder { color: var(--muted); }
+/* Tarea a medio crear: contorno azul hasta que se crea. */
+li.task.draft { border-bottom: 0; }
+li.task.draft .row { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+li.task.draft .add-btn { margin: -2px -5px -2px -7px; } /* mismo hueco que el botón de estado */
+textarea.draft-input { display: block; width: 100%; font: inherit; color: var(--text); background: transparent; border: 0; outline: none; padding: 0;
+                       resize: none; overflow: hidden; field-sizing: content; overflow-wrap: anywhere; }
+textarea.draft-input::placeholder { color: var(--muted); }
+.draft-text { position: relative; }
+.draft-text .task-id { position: absolute; left: 0; top: 0; line-height: 21px; pointer-events: none; }
+.draft-space { visibility: hidden; }
 .add-btn.ready { color: var(--accent); cursor: pointer; }
 .add-btn.ready:hover, .add-btn.ready:active { color: #fff; background: var(--accent); }
 .add-row input::placeholder, .add-row textarea::placeholder { color: var(--muted); }
