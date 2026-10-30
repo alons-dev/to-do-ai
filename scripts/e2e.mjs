@@ -52,6 +52,8 @@ assert.equal((await api('POST', '/projects', { name: '' })).status, 400);
 assert.equal((await api('POST', '/projects', { name: 'x', repo: 'no valido' })).status, 400);
 
 step('proyecto, categoría, tarea y comentario');
+// Restos de una ejecución que falló a medias.
+for (const p of (await api('GET', '/projects')).data.filter((p) => p.name === 'Prueba E2E')) await api('DELETE', '/projects/' + p.id);
 const v0 = (await api('GET', '/version')).data.version;
 const { data: created } = await api('POST', '/projects', { name: 'Prueba E2E', kind: 'code', repo: 'alons-dev/demo' });
 const pid = created.id;
@@ -151,20 +153,21 @@ step('MCP: initialize y herramientas');
 const init = await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
 protocolVersion = init.protocolVersion;
 assert.match(init.instructions, /Never archive/);
+assert.match(init.instructions, /set its priority p/, 'instrucciones nuevas');
 const tools = (await mcp('tools/list', {})).tools.map((x) => x.name).sort();
 assert.deepEqual(tools, ['add_comment', 'add_task', 'create_project', 'get_project', 'get_task', 'list_projects', 'update_task']);
 
 step('MCP: el agente lee, crea, comenta y termina tareas');
 assert.match((await call('list_projects', {})).text, /Prueba E2E \(id: prueba-e2e/);
-const added = (await call('add_task', { project: 'prueba e2e', text: 'Tarea del agente', section: 'Nueva sección', rp: 0, rc: 1 })).text;
+const added = (await call('add_task', { project: 'prueba e2e', text: 'Tarea del agente', section: 'Nueva sección', p: 0, c: 1 })).text;
 const agentTaskNumber = Number(added.match(/#(\d+)/)[1]);
 assert.equal(agentTaskNumber, 2, 'segunda tarea del proyecto');
 assert.equal((await call('update_task', { project: pid, task: agentTaskNumber, status: 'archived' })).isError, true, 'el agente no archiva');
-await call('update_task', { project: pid, task: agentTaskNumber, status: 'doing' });
+await call('update_task', { project: pid, task: agentTaskNumber, status: 'doing', p: 3, c: 3 }); // p y c ya no son suyas: se ignoran
 await call('add_comment', { project: pid, task: agentTaskNumber, text: 'Hecho en https://github.com/alons-dev/demo/pull/1' });
 await call('update_task', { project: pid, task: agentTaskNumber, status: 'done' });
 const md = (await call('get_project', { project: pid })).text;
-assert.match(md, new RegExp(`- \\[x\\] #${agentTaskNumber} Tarea del agente <!-- rp=0 rc=1 -->`));
+assert.ok(md.includes(`- [x] #${agentTaskNumber} Tarea del agente <!-- p=0 c=1 -->`), 'el agente fija p y c');
 assert.match(md, /Claude: Hecho en https:\/\/github.com/);
 assert.match(md, /modelo: Opus 5.5 · esfuerzo alto/, 'la tarea del dueño con c=2 indica su modelo');
 assert.equal((await call('get_task', { project: pid, task: 999 })).isError, true);
@@ -172,7 +175,7 @@ assert.equal((await call('get_task', { project: pid, task: 999 })).isError, true
 step('la web ve lo que hizo el agente');
 ({ data: detail } = await api('GET', '/projects/' + pid));
 const fromAgent = detail.sections.flatMap((s) => s.tasks).find((x) => x.number === agentTaskNumber);
-assert.deepEqual([fromAgent.status, fromAgent.p, fromAgent.c, fromAgent.rp, fromAgent.rc, fromAgent.createdBy], ['done', null, null, 0, 1, 'agent']);
+assert.deepEqual([fromAgent.status, fromAgent.p, fromAgent.c, fromAgent.rp, fromAgent.rc, fromAgent.createdBy], ['done', 0, 1, null, null, 'agent']);
 assert.equal(fromAgent.comments[0].author, 'agent');
 
 step('números por proyecto: el de una tarea borrada se reutiliza');

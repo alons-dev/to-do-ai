@@ -226,10 +226,7 @@ window.addEventListener('hashchange', route);
 // Cambios hechos fuera (el agente, otro dispositivo): se recarga si no estás escribiendo ni con un menú abierto.
 setInterval(async () => {
   if (document.hidden || !$('login').hidden || menu || drag || document.querySelector('.overlay, .icon.del.armed')) return;
-  const typing = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].some(
-    (i) => i.value.trim() && (i.classList.contains('edit') || i === document.activeElement),
-  );
-  if (typing) return;
+  if (typing()) return;
   try {
     const v = await api<{ version: number }>('GET', '/version');
     if (v.version !== version) await refresh();
@@ -240,8 +237,15 @@ setInterval(async () => {
   }
 }, 4000);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && $('login').hidden) refresh().catch(handleError);
+  if (!document.hidden && $('login').hidden && !typing()) refresh().catch(handleError);
 });
+
+/** Hay algo a medio escribir: no se repinta para no perderlo. */
+function typing() {
+  return [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].some(
+    (i) => i.value.trim() && (i.classList.contains('edit') || i === document.activeElement),
+  );
+}
 
 // ── Edición en línea ──
 function inlineEdit(target: HTMLElement, value: string, onDone: (v: string) => void) {
@@ -466,19 +470,33 @@ const when = (ms: number) => {
 };
 
 /** La tarea nueva nace en el estado del filtro activo, para que se vea donde la añades. */
+const drafts = new Map<number, string>();
+
 function addTaskRow(section: Section, status: Status) {
   const input = el('input', { class: 'add', placeholder: status === 'todo' ? 'Añadir tarea…' : `Añadir tarea (${STATUS_LABEL[status].toLowerCase()})…` });
   const p = levelSelect('P', PRIORITY);
   const c = levelSelect('C', COMPLEXITY);
-  input.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || e.isComposing || !input.value.trim()) return;
+  // El borrador sobrevive a los repintados (cambios del agente, filtros, otras tareas).
+  input.value = drafts.get(section.id) ?? '';
+  input.addEventListener('input', () => drafts.set(section.id, input.value));
+  const create = () => {
     const text = input.value.trim();
+    if (!text) return;
     input.value = '';
+    drafts.delete(section.id);
     change('POST', `/sections/${section.id}/tasks`, { text, status, p: selected(p), c: selected(c) }).then(() =>
       requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`#sec-${section.id} .add-row input.add`)?.focus()),
     );
-  });
-  return el('div', { class: 'add-row' }, '+', input, p, c);
+  };
+  input.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && create());
+  return el('div', { class: 'add-row' }, addButton(input, create, 'Crear tarea'), input, p, c);
+}
+
+/** El «+» de una fila de alta: crea al pulsarlo, y se ilumina solo cuando hay algo escrito. */
+function addButton(input: HTMLInputElement, create: () => void, title: string) {
+  const button = el('button', { class: 'add-btn' + (input.value.trim() ? ' ready' : ''), type: 'button', title, onclick: create }, '+');
+  input.addEventListener('input', () => button.classList.toggle('ready', !!input.value.trim()));
+  return button;
 }
 
 
@@ -495,12 +513,13 @@ const KIND_LABEL: Record<ProjectKind, string> = { code: 'Código', life: 'Person
 function renderHome() {
   const newInput = el('input', { class: 'add', placeholder: 'Nuevo proyecto…' });
   const kind = el('select', { title: 'Tipo de proyecto' }, el('option', { value: 'code' }, 'Código'), el('option', { value: 'life' }, 'Personal'));
-  newInput.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || e.isComposing || !newInput.value.trim()) return;
+  const create = () => {
     const name = newInput.value.trim();
+    if (!name) return;
     newInput.value = '';
     change('POST', '/projects', { name, kind: kind.value }, (r: { id: string }) => (location.hash = '#/p/' + r.id));
-  });
+  };
+  newInput.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && create());
   $('projects').replaceChildren(
     ...projects.map((p) =>
       el(
@@ -518,7 +537,7 @@ function renderHome() {
         el('div', { class: 'project-counts' }, STATUSES.map((s) => el('span', {}, dot(s), STATUS_LABEL[s] + ' ' + p.counts[s]))),
       ),
     ),
-    el('div', { class: 'new-project' }, el('div', { class: 'add-row' }, '+', newInput, kind)),
+    el('div', { class: 'new-project' }, el('div', { class: 'add-row' }, addButton(newInput, create, 'Crear proyecto'), newInput, kind)),
   );
 }
 

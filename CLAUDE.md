@@ -21,7 +21,7 @@ La UI está en español; el código, los identificadores y las rutas, en inglés
 
 - **Coste cero:** solo planes gratuitos (Cloudflare Workers, D1 y KV; GitHub).
 - **Un solo dueño:** solo entra `ALLOWED_LOGIN`, tanto en la web como en el conector.
-- **Prioridad y complejidad:** `p` y `c` solo las cambia el dueño (API de la web). El conector solo escribe `rp` y `rc`, y nunca archiva.
+- **Prioridad y complejidad:** el agente fija `p` y `c` al crear una tarea (`add_task`); después solo las cambia el dueño desde la web. El conector nunca archiva.
 - **Contador de cambios:** toda escritura sube `meta.version` en el mismo lote (`Store`), para que la web recargue.
 - **Web sin `innerHTML`:** el DOM se construye con `el()`. La CSP (`web/public/_headers`) no permite scripts ni estilos en línea.
 - **Secretos:** nunca se commitean. En local van en `.dev.vars`; en Cloudflare, con `wrangler secret put`.

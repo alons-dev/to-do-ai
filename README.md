@@ -26,7 +26,7 @@ Claude ──OAuth (token)──▶ /mcp       ┘
 Las recibe el conector al conectarse (`INSTRUCTIONS` en `src/worker/mcp.ts`):
 
 - **Estados:** Pendiente → En progreso → Listo → Archivado. Al empezar una tarea, el agente la pone en progreso. Al terminarla, la pasa a Listo y comenta qué hizo. Nunca archiva: eso lo haces tú tras revisarla.
-- **Prioridad (P) y complejidad (C), de 0 a 3:** solo las fijas tú. El agente puede sugerirlas (borde discontinuo) y las aceptas con un clic.
+- **Prioridad (P) y complejidad (C), de 0 a 3:** el agente las pone al crear la tarea. Después solo las cambias tú, cuando quieras.
 - **Modelo según tu complejidad:** sin valor → Opus 5.5 medio · C0 Haiku 5.5 · C1 Sonnet 5.5 · C2 Opus 5.5 alto · C3 Opus 5.5 máximo.
 
 ## Desarrollo
