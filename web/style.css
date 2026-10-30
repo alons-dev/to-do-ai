@@ -107,8 +107,14 @@ a { color: var(--accent); }
 input.edit, input.add, textarea.add { width: 100%; font: inherit; color: var(--text); background: transparent; border: 0; outline: none; padding: 0; }
 textarea.add { resize: none; field-sizing: content; min-height: 1.5em; max-height: 40vh; }
 .add-row { display: flex; gap: 8px; align-items: center; padding: 9px 12px 9px 16px; color: var(--muted); }
-.add-btn { border: 0; background: none; color: var(--muted); font: inherit; font-size: 16px; line-height: 1; width: 24px; height: 24px;
-           margin: -4px -6px -4px -7px; border-radius: 6px; flex: none; cursor: default; }
+.add-btn { display: inline-flex; align-items: center; justify-content: center; border: 0; background: none; color: var(--muted); font: inherit;
+           font-size: 16px; line-height: 1; width: 24px; height: 24px; margin: -4px -6px -4px -7px; border-radius: 6px; flex: none; cursor: default; }
+.add-trigger { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.add-trigger .add-btn { color: var(--accent); cursor: pointer; margin-right: -2px; }
+.add-trigger:hover .add-btn, .add-trigger:active .add-btn, .add-trigger:focus-visible .add-btn { color: #fff; background: var(--accent); }
+.add-trigger:hover { color: var(--text); }
+li.task.draft .row { background: var(--hover); }
+input.draft-input::placeholder { color: var(--muted); }
 .add-btn.ready { color: var(--accent); cursor: pointer; }
 .add-btn.ready:hover, .add-btn.ready:active { color: #fff; background: var(--accent); }
 .add-row input::placeholder, .add-row textarea::placeholder { color: var(--muted); }
