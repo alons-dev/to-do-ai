@@ -225,7 +225,7 @@ window.addEventListener('hashchange', route);
 
 // Cambios hechos fuera (el agente, otro dispositivo): se recarga si no estás escribiendo ni con un menú abierto.
 setInterval(async () => {
-  if (document.hidden || !$('login').hidden || menu || document.querySelector('.overlay')) return;
+  if (document.hidden || !$('login').hidden || menu || document.querySelector('.overlay, .icon.del.armed')) return;
   const typing = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].some(
     (i) => i.value.trim() && (i.classList.contains('edit') || i === document.activeElement),
   );
@@ -307,6 +307,31 @@ function popup(anchor: HTMLElement, title: string | null, items: MenuItem[]) {
   document.body.append(menu);
   // Que no se salga por la derecha en pantallas estrechas.
   menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + window.scrollX + 'px';
+}
+
+/**
+ * ✕ que pide confirmación en el propio botón: el primer toque lo cambia a «¿Eliminar?» y el segundo borra.
+ * Sin confirm(): algunos navegadores (y apps instaladas) bloquean sus ventanas.
+ */
+function deleteButton(title: string, onConfirm: () => void) {
+  let armed = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const b = el('button', { class: 'icon del', title }, '✕');
+  const disarm = () => {
+    armed = false;
+    b.classList.remove('armed');
+    b.textContent = '✕';
+  };
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    clearTimeout(timer);
+    if (armed) return disarm(), onConfirm();
+    armed = true;
+    b.classList.add('armed');
+    b.textContent = '¿Eliminar?';
+    timer = setTimeout(disarm, 6000);
+  });
+  return b;
 }
 
 const patchTask = (task: Task, changes: Partial<Pick<Task, 'text' | 'status' | 'p' | 'c' | 'sectionId'>>) => {
@@ -405,7 +430,7 @@ function taskItem(task: Task) {
       task.status === 'doing' ? el('span', { class: 'tag' }, 'En progreso') : null,
       task.status === 'done' ? el('button', { class: 'icon archive', title: 'Revisada: pasar a archivadas', onclick: () => patchTask(task, { status: 'archived' }) }, 'Archivar') : null,
       el('button', { class: 'icon', title: 'Detalles y comentarios', onclick: toggle }, n ? '💬 ' + n : '💬'),
-      el('button', { class: 'icon del', title: 'Eliminar tarea', onclick: () => confirm('¿Eliminar esta tarea?') && change('DELETE', '/tasks/' + task.id) }, '✕'),
+      deleteButton('Eliminar tarea', () => change('DELETE', '/tasks/' + task.id)),
     ),
   );
   const li = el('li', { class: 'task s-' + task.status }, row);
@@ -424,7 +449,7 @@ function taskItem(task: Task) {
             'div',
             { class: 'comment' + (c.author === 'agent' ? ' agent' : '') },
             el('div', { class: 'body' }, el('span', { class: 'who' }, (c.author === 'agent' ? 'Claude' : 'Tú') + ' · ' + when(c.createdAt)), rich(c.text)),
-            el('button', { class: 'icon', title: 'Eliminar comentario', onclick: () => confirm('¿Eliminar este comentario?') && change('DELETE', '/comments/' + c.id) }, '✕'),
+            deleteButton('Eliminar comentario', () => change('DELETE', '/comments/' + c.id)),
           ),
         ),
         commentBox(task),
@@ -487,10 +512,7 @@ function renderHome() {
           el('h2', {}, p.name),
           el('span', { class: 'kind' }, p.repo ?? KIND_LABEL[p.kind]),
           el('button', { class: 'icon', title: 'Editar proyecto', onclick: (e: Event) => (e.stopPropagation(), projectDialog(p)) }, '✎'),
-          el('button', { class: 'icon del', title: 'Eliminar proyecto', onclick: (e: Event) => {
-            e.stopPropagation();
-            if (confirm(`¿Eliminar el proyecto «${p.name}» y todas sus tareas?`)) change('DELETE', '/projects/' + p.id);
-          } }, '✕'),
+          deleteButton(`Eliminar el proyecto y sus ${p.counts.todo + p.counts.doing + p.counts.done + p.counts.archived} tareas`, () => change('DELETE', '/projects/' + p.id)),
         ),
         el('div', { class: 'bar' }, progressBar(p.counts)),
         el('div', { class: 'project-counts' }, STATUSES.map((s) => el('span', {}, dot(s), STATUS_LABEL[s] + ' ' + p.counts[s]))),
@@ -574,10 +596,7 @@ function render() {
               change('PATCH', '/sections/' + section.id, { name });
             });
           } }, '✎'),
-          el('button', { class: 'icon del', title: 'Eliminar categoría', onclick: (e: Event) => {
-            e.stopPropagation();
-            if (confirm(`¿Eliminar la categoría «${section.name}» y sus ${section.tasks.length} tareas?`)) change('DELETE', '/sections/' + section.id);
-          } }, '✕'),
+          deleteButton(`Eliminar la categoría y sus ${section.tasks.length} tareas`, () => change('DELETE', '/sections/' + section.id)),
         ),
         el('ul', {}, tasks.length ? tasks.map(taskItem) : el('li', { class: 'empty' }, 'Sin tareas abiertas.')),
         addTaskRow(section, filter ?? 'todo'),
@@ -618,9 +637,25 @@ function renderTools() {
   );
 }
 
+// Sin prompt(): algunos navegadores (y apps instaladas) bloquean sus ventanas.
 $('new-section').addEventListener('click', () => {
-  const name = prompt('Nombre de la categoría');
-  if (name?.trim() && projectId) change('POST', `/projects/${projectId}/sections`, { name: name.trim() });
+  const button = $('new-section');
+  const input = el('input', { class: 'new-section', placeholder: 'Nombre de la categoría' });
+  let done = false;
+  const finish = (ok: boolean) => {
+    if (done) return;
+    done = true;
+    const name = input.value.trim();
+    input.replaceWith(button);
+    if (ok && name && projectId) change('POST', `/projects/${projectId}/sections`, { name });
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) finish(true);
+    if (e.key === 'Escape') finish(false);
+  });
+  input.addEventListener('blur', () => finish(true));
+  button.replaceWith(input);
+  input.focus();
 });
 
 // ── Diálogos ──
