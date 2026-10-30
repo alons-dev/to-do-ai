@@ -196,6 +196,7 @@ async function route() {
     projectId = id;
     detail = null;
     filter = null;
+    draft = null;
     expanded.clear();
     closeMenu();
     if (id) {
@@ -269,16 +270,6 @@ function inlineEdit(target: HTMLElement, value: string, onDone: (v: string) => v
   input.select();
 }
 
-function levelSelect(prefix: string, names: string[]) {
-  return el(
-    'select',
-    { title: prefix === 'P' ? 'Prioridad (opcional)' : 'Complejidad (opcional)' },
-    el('option', { value: '' }, prefix + ' –'),
-    names.map((n, i) => el('option', { value: String(i) }, prefix + i + ' · ' + n)),
-  );
-}
-const selected = (s: HTMLSelectElement) => (s.value === '' ? null : Number(s.value));
-
 // ── Menús ──
 let menu: HTMLElement | null = null;
 function closeMenu() {
@@ -348,21 +339,23 @@ function statusMenu(anchor: HTMLElement, task: Task) {
 }
 
 /** Prioridad o complejidad: solo las fija el dueño. La sugerencia del agente se acepta con un clic. */
-function levelMenu(anchor: HTMLElement, task: Task, field: 'p' | 'c') {
+type Levels = Pick<Task, 'p' | 'c' | 'rp' | 'rc'>;
+
+function levelMenu(anchor: HTMLElement, task: Levels, field: 'p' | 'c', set: (v: number | null) => void) {
   const isP = field === 'p';
   const names = isP ? PRIORITY : COMPLEXITY;
   const letter = isP ? 'P' : 'C';
   const rec = isP ? task.rp : task.rc;
   const items: MenuItem[] = [];
-  if (has(rec) && task[field] !== rec) items.push({ label: 'Usar sugerencia: ' + letter + rec, hint: names[rec], run: () => patchTask(task, { [field]: rec }) });
+  if (has(rec) && task[field] !== rec) items.push({ label: 'Usar sugerencia: ' + letter + rec, hint: names[rec], run: () => set(rec) });
   names.forEach((n, i) =>
-    items.push({ label: letter + i + ' · ' + n, hint: isP ? '' : MODEL[i], current: task[field] === i, run: () => patchTask(task, { [field]: i }) }),
+    items.push({ label: letter + i + ' · ' + n, hint: isP ? '' : MODEL[i], current: task[field] === i, run: () => set(i) }),
   );
-  items.push({ label: 'Sin valor', hint: isP ? '' : DEFAULT_MODEL, current: !has(task[field]), run: () => patchTask(task, { [field]: null }) });
+  items.push({ label: 'Sin valor', hint: isP ? '' : DEFAULT_MODEL, current: !has(task[field]), run: () => set(null) });
   popup(anchor, isP ? 'Prioridad' : 'Complejidad', items);
 }
 
-function levelBadge(task: Task, field: 'p' | 'c') {
+function levelBadge(task: Levels, field: 'p' | 'c', set = (v: number | null) => patchTask(task as Task, { [field]: v })) {
   const isP = field === 'p';
   const v = task[field];
   const rec = isP ? task.rp : task.rc;
@@ -383,7 +376,7 @@ function levelBadge(task: Task, field: 'p' | 'c') {
     cls += ' none';
   }
   if (!isP) title += ' · Modelo: ' + modelFor(task.c);
-  const b = el('button', { class: cls, title, onclick: (e: Event) => (e.stopPropagation(), levelMenu(e.currentTarget as HTMLElement, task, field)) }, text);
+  const b = el('button', { class: cls, title, onclick: (e: Event) => (e.stopPropagation(), levelMenu(e.currentTarget as HTMLElement, task, field, set)) }, text);
   if (isP && has(v)) b.style.setProperty('--lc', 'var(--p' + v + ')');
   return b;
 }
@@ -469,27 +462,73 @@ const when = (ms: number) => {
   return today ? d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('es', { day: 'numeric', month: 'short' });
 };
 
-/** La tarea nueva nace en el estado del filtro activo, para que se vea donde la añades. */
-const drafts = new Map<number, string>();
+// ── Tarea nueva ──
+// «+ Añadir tarea» abre una tarea en blanco al final de la categoría, con P y C como las demás.
+// Enter la crea y abre otra; Esc, o salir sin escribir nada, la descarta. Sobrevive a los repintados.
+interface Draft extends Levels {
+  sectionId: number;
+  text: string;
+}
+let draft: Draft | null = null;
+
+function openDraft(sectionId: number) {
+  draft = { sectionId, text: '', p: null, c: null, rp: null, rc: null };
+  render();
+  focusDraft();
+}
+
+const focusDraft = () => requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input.draft-input')?.focus());
+
+function createDraft(again: boolean) {
+  if (!draft) return;
+  const { sectionId, text, p, c } = draft;
+  draft = again ? { sectionId, text: '', p: null, c: null, rp: null, rc: null } : null;
+  if (!text.trim()) return render();
+  // La tarea nueva nace en el estado del filtro activo, para que se vea donde la añades.
+  change('POST', `/sections/${sectionId}/tasks`, { text: text.trim(), status: filter ?? 'todo', p, c }).then(() => again && focusDraft());
+}
+
+function draftItem(d: Draft) {
+  const input = el('input', { class: 'edit draft-input', value: d.text, placeholder: 'Escribe la tarea…' });
+  input.addEventListener('input', () => (d.text = input.value));
+  input.addEventListener('keydown', (e) => {
+    if (e.isComposing) return;
+    if (e.key === 'Enter') createDraft(true);
+    else if (e.key === 'Escape') (draft = null), render();
+  });
+  // Al salir: si hay texto se crea; si no, se descarta. Elegir P o C no cuenta como salir.
+  input.addEventListener('blur', () =>
+    setTimeout(() => {
+      if (draft !== d || menu || document.activeElement === input) return;
+      if (document.querySelector('input.draft-input') !== input) return; // ya se repintó
+      createDraft(false);
+    }, 150),
+  );
+  const set = (field: 'p' | 'c') => (v: number | null) => {
+    d[field] = v;
+    render();
+    focusDraft();
+  };
+  return el(
+    'li',
+    { class: 'task draft s-' + (filter ?? 'todo') },
+    el(
+      'div',
+      { class: 'row' },
+      el('span', { class: 'status-btn' }, dot(filter ?? 'todo')),
+      el('div', { class: 'levels' }, levelBadge(d, 'p', set('p')), levelBadge(d, 'c', set('c'))),
+      el('div', { class: 'text' }, input),
+    ),
+  );
+}
 
 function addTaskRow(section: Section, status: Status) {
-  const input = el('input', { class: 'add', placeholder: status === 'todo' ? 'Añadir tarea…' : `Añadir tarea (${STATUS_LABEL[status].toLowerCase()})…` });
-  const p = levelSelect('P', PRIORITY);
-  const c = levelSelect('C', COMPLEXITY);
-  // El borrador sobrevive a los repintados (cambios del agente, filtros, otras tareas).
-  input.value = drafts.get(section.id) ?? '';
-  input.addEventListener('input', () => drafts.set(section.id, input.value));
-  const create = () => {
-    const text = input.value.trim();
-    if (!text) return;
-    input.value = '';
-    drafts.delete(section.id);
-    change('POST', `/sections/${section.id}/tasks`, { text, status, p: selected(p), c: selected(c) }).then(() =>
-      requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`#sec-${section.id} .add-row input.add`)?.focus()),
-    );
-  };
-  input.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && create());
-  return el('div', { class: 'add-row' }, addButton(input, create, 'Crear tarea'), input, p, c);
+  return el(
+    'button',
+    { class: 'add-row add-trigger', type: 'button', onclick: () => openDraft(section.id) },
+    el('span', { class: 'add-btn' }, '+'),
+    status === 'todo' ? 'Añadir tarea…' : `Añadir tarea (${STATUS_LABEL[status].toLowerCase()})…`,
+  );
 }
 
 /** El «+» de una fila de alta: crea al pulsarlo, y se ilumina solo cuando hay algo escrito. */
@@ -557,6 +596,7 @@ function renderHeader(d: ProjectDetail) {
 
 function render() {
   if (!projectId) return renderHome();
+  const draftFocused = document.activeElement?.classList.contains('draft-input');
   if (!detail) return;
   const d = detail;
   renderHeader(d);
@@ -617,11 +657,17 @@ function render() {
           } }, '✎'),
           deleteButton(`Eliminar la categoría y sus ${section.tasks.length} tareas`, () => change('DELETE', '/sections/' + section.id)),
         ),
-        el('ul', {}, tasks.length ? tasks.map(taskItem) : el('li', { class: 'empty' }, 'Sin tareas abiertas.')),
-        addTaskRow(section, filter ?? 'todo'),
+        el(
+          'ul',
+          {},
+          tasks.map(taskItem),
+          draft?.sectionId === section.id ? draftItem(draft) : tasks.length ? null : el('li', { class: 'empty' }, 'Sin tareas abiertas.'),
+        ),
+        draft?.sectionId === section.id ? null : addTaskRow(section, filter ?? 'todo'),
       );
     }),
   );
+  if (draftFocused) focusDraft();
 }
 
 // ── Filtrar: orden, prioridad, complejidad y autor ──
