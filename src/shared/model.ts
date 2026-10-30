@@ -27,7 +27,10 @@ export interface Comment {
 }
 
 export interface Task {
+  /** Clave interna (API de la web). */
   id: number;
+  /** Número visible por proyecto (#1, #2…); el de una tarea borrada se reutiliza. */
+  number: number;
   sectionId: number;
   text: string;
   status: Status;
@@ -169,7 +172,7 @@ export function toMarkdown({ project, sections }: ProjectDetail, opts: { archive
     for (const t of tasks) {
       const meta = META_KEYS.filter((k) => t[k] !== null).map((k) => `${k}=${t[k]}`);
       const model = opts.models && (t.status === 'todo' || t.status === 'doing') ? ` (modelo: ${modelFor(t.c)})` : '';
-      out.push(`- [${TO_MARK[t.status]}] #${t.id} ${oneLine(t.text)}${meta.length ? ` <!-- ${meta.join(' ')} -->` : ''}${model}`);
+      out.push(`- [${TO_MARK[t.status]}] #${t.number} ${oneLine(t.text)}${meta.length ? ` <!-- ${meta.join(' ')} -->` : ''}${model}`);
       for (const c of t.comments) out.push(`  - ${c.author === 'agent' ? 'Claude: ' : ''}${oneLine(c.text)}`);
     }
   }

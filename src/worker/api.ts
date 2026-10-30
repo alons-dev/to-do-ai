@@ -48,7 +48,7 @@ const routes: [string, RegExp, Handler][] = [
   // Las tareas que crea el dueño: p y c son suyos; rp / rc solo los pone el agente.
   ['POST', /^\/api\/sections\/(\d+)\/tasks$/, async ({ store, request, params }) => {
     const t = await body(request, taskInput);
-    return json({ id: await store.addTask(Number(params[0]), { ...t, createdBy: 'user' }) }, 201);
+    return json(await store.addTask(Number(params[0]), { ...t, createdBy: 'user' }), 201);
   }],
   ['PATCH', /^\/api\/tasks\/(\d+)$/, async ({ store, request, params }) => {
     await store.updateTask(Number(params[0]), await body(request, taskPatch));

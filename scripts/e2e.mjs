@@ -157,22 +157,30 @@ assert.deepEqual(tools, ['add_comment', 'add_task', 'create_project', 'get_proje
 step('MCP: el agente lee, crea, comenta y termina tareas');
 assert.match((await call('list_projects', {})).text, /Prueba E2E \(id: prueba-e2e/);
 const added = (await call('add_task', { project: 'prueba e2e', text: 'Tarea del agente', section: 'Nueva sección', rp: 0, rc: 1 })).text;
-const agentTaskId = Number(added.match(/#(\d+)/)[1]);
-assert.equal((await call('update_task', { task_id: agentTaskId, status: 'archived' })).isError, true, 'el agente no archiva');
-await call('update_task', { task_id: agentTaskId, status: 'doing' });
-await call('add_comment', { task_id: agentTaskId, text: 'Hecho en https://github.com/alons-dev/demo/pull/1' });
-await call('update_task', { task_id: agentTaskId, status: 'done' });
+const agentTaskNumber = Number(added.match(/#(\d+)/)[1]);
+assert.equal(agentTaskNumber, 2, 'segunda tarea del proyecto');
+assert.equal((await call('update_task', { project: pid, task: agentTaskNumber, status: 'archived' })).isError, true, 'el agente no archiva');
+await call('update_task', { project: pid, task: agentTaskNumber, status: 'doing' });
+await call('add_comment', { project: pid, task: agentTaskNumber, text: 'Hecho en https://github.com/alons-dev/demo/pull/1' });
+await call('update_task', { project: pid, task: agentTaskNumber, status: 'done' });
 const md = (await call('get_project', { project: pid })).text;
-assert.match(md, new RegExp(`- \\[x\\] #${agentTaskId} Tarea del agente <!-- rp=0 rc=1 -->`));
+assert.match(md, new RegExp(`- \\[x\\] #${agentTaskNumber} Tarea del agente <!-- rp=0 rc=1 -->`));
 assert.match(md, /Claude: Hecho en https:\/\/github.com/);
 assert.match(md, /modelo: Opus 5.5 · esfuerzo alto/, 'la tarea del dueño con c=2 indica su modelo');
-assert.equal((await call('get_task', { task_id: 999999 })).isError, true);
+assert.equal((await call('get_task', { project: pid, task: 999 })).isError, true);
 
 step('la web ve lo que hizo el agente');
 ({ data: detail } = await api('GET', '/projects/' + pid));
-const fromAgent = detail.sections.flatMap((s) => s.tasks).find((x) => x.id === agentTaskId);
+const fromAgent = detail.sections.flatMap((s) => s.tasks).find((x) => x.number === agentTaskNumber);
 assert.deepEqual([fromAgent.status, fromAgent.p, fromAgent.c, fromAgent.rp, fromAgent.rc, fromAgent.createdBy], ['done', null, null, 0, 1, 'agent']);
 assert.equal(fromAgent.comments[0].author, 'agent');
+
+step('números por proyecto: el de una tarea borrada se reutiliza');
+const added3 = (await api('POST', `/sections/${sectionId}/tasks`, { text: 'Tercera' })).data;
+assert.equal(added3.number, 3);
+assert.equal((await api('DELETE', '/tasks/' + task.id)).status, 200); // la #1
+assert.equal((await api('POST', `/sections/${sectionId}/tasks`, { text: 'Ocupa el hueco' })).data.number, 1);
+assert.equal((await api('POST', `/sections/${sectionId}/tasks`, { text: 'Siguiente' })).data.number, 4);
 
 step('token caducado o falso: 401');
 assert.equal((await fetch(BASE + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer nope' } })).status, 401);
