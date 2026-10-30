@@ -491,11 +491,15 @@ function render() {
   );
   $('bar').replaceChildren(...progressBar(counts));
 
-  // Categorías: en «Todas», las tareas abiertas; en cada estado, las de ese estado. Se edita todo en cualquier filtro.
+  // Categorías: en «Todas», todas con sus tareas abiertas (también las vacías, para poder llenarlas);
+  // en cada estado, solo las que tienen alguna tarea de ese estado. Se edita todo en cualquier filtro.
+  const shown = (section: Section) => section.tasks.filter((t) => (filter === null ? isOpen(t) : t.status === filter)).sort(byPriority);
+  const visible = d.sections.filter((s) => filter === null || shown(s).length);
   const sectionsBox = $('sections');
   sectionsBox.replaceChildren(
-    ...d.sections.map((section) => {
-      const tasks = section.tasks.filter((t) => (filter === null ? isOpen(t) : t.status === filter)).sort(byPriority);
+    ...(filter !== null && !visible.length ? [el('div', { class: 'empty' }, 'Nada con este estado.')] : []),
+    ...visible.map((section) => {
+      const tasks = shown(section);
       const doneCount = section.tasks.filter((t) => t.status === 'done').length;
       const count =
         filter === null
@@ -531,7 +535,7 @@ function render() {
             if (confirm(`¿Eliminar la categoría «${section.name}» y sus ${section.tasks.length} tareas?`)) change('DELETE', '/sections/' + section.id);
           } }, '✕'),
         ),
-        el('ul', {}, tasks.length ? tasks.map(taskItem) : el('li', { class: 'empty' }, filter ? 'Nada con este estado.' : 'Sin tareas abiertas.')),
+        el('ul', {}, tasks.length ? tasks.map(taskItem) : el('li', { class: 'empty' }, 'Sin tareas abiertas.')),
         addTaskRow(section, filter ?? 'todo'),
       );
     }),
