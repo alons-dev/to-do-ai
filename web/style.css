@@ -58,6 +58,13 @@ section.card { background: var(--card); border: 1px solid var(--line); border-ra
 ul { list-style: none; margin: 0; padding: 0; }
 li.task { border-bottom: 1px solid var(--line); border-left: 3px solid var(--c); }
 li.task:last-child { border-bottom: 0; }
+li.task { touch-action: pan-y; }
+li.task.dragging { opacity: .35; }
+.drag-ghost { position: fixed; z-index: 30; pointer-events: none; list-style: none; background: var(--card); border: 1px solid var(--line);
+              border-radius: 8px; box-shadow: 0 10px 28px rgba(0,0,0,.25); opacity: .95; }
+.card.drop-target { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.drop-marker { height: 3px; margin: -1px 8px; border-radius: 2px; background: var(--accent); list-style: none; }
+body:has(.drag-ghost) { cursor: grabbing; user-select: none; }
 .row { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px 9px 13px; }
 .row:hover { background: var(--hover); }
 .status-btn { border: 0; background: none; padding: 9px 7px 5px; margin: -4px -5px -4px -7px; cursor: pointer; line-height: 0; border-radius: 6px; }

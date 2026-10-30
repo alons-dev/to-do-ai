@@ -293,6 +293,44 @@ export class Store {
     ]);
   }
 
+  /**
+   * Mueve una tarea a una categoría y, si hay `anchor`, junto a esa tarea (antes o después en orden de #).
+   * Los números del tramo entre la posición vieja y la nueva se reparten en el nuevo orden: el resto
+   * de tareas (y los huecos) no cambian.
+   */
+  async moveTask(id: number, sectionId: number, anchor?: { id: number; place: 'before' | 'after' }) {
+    const task = await this.getTask(id);
+    if ((await this.sectionProject(sectionId)) !== task.projectId) throw new NotFound('Esa categoría es de otro proyecto');
+    const { results: all } = await this.db
+      .prepare('SELECT id, number FROM tasks WHERE project_id = ? ORDER BY number')
+      .bind(task.projectId)
+      .all<{ id: number; number: number }>();
+    const updates: D1PreparedStatement[] = [];
+    if (anchor && anchor.id !== id) {
+      const rest = all.filter((t) => t.id !== id);
+      const at = rest.findIndex((t) => t.id === anchor.id);
+      if (at < 0) throw new NotFound('Esa tarea es de otro proyecto');
+      const order = [...rest];
+      const to = anchor.place === 'before' ? at : at + 1;
+      order.splice(to, 0, all.find((t) => t.id === id)!);
+      const from = all.findIndex((t) => t.id === id);
+      const lo = Math.min(from, to);
+      const hi = Math.max(from, to);
+      const numbers = all.slice(lo, hi + 1).map((t) => t.number); // ya en orden ascendente
+      const changed = order.slice(lo, hi + 1).map((t, k) => ({ id: t.id, number: numbers[k] })).filter((t, k) => t.number !== order[lo + k].number);
+      // Dos pasos (negativos primero) para no chocar con el índice único (project_id, number).
+      for (const t of changed) updates.push(this.db.prepare('UPDATE tasks SET number = -number WHERE id = ?').bind(t.id));
+      for (const t of changed) updates.push(this.db.prepare('UPDATE tasks SET number = ? WHERE id = ?').bind(t.number, t.id));
+    }
+    const now = Date.now();
+    await this.db.batch([
+      ...updates,
+      this.db.prepare('UPDATE tasks SET section_id = ?, updated_at = ? WHERE id = ?').bind(sectionId, now, id),
+      this.touch(task.projectId, now),
+      this.bump(),
+    ]);
+  }
+
   async deleteTask(id: number) {
     const { projectId } = await this.getTask(id);
     await this.db.batch([this.db.prepare('DELETE FROM tasks WHERE id = ?').bind(id), this.touch(projectId, Date.now()), this.bump()]);
