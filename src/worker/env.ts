@@ -18,13 +18,16 @@ export interface AuthProps {
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escape = (value: string) => value.replace(/[&<>"']/g, (c) => ESCAPES[c]);
 
-/** Página mínima para el login y el permiso del conector. */
-export function page(title: string, body: string, status = 200, headers: HeadersInit = {}) {
+/**
+ * Página mínima para el login y el permiso del conector.
+ * `formAction`: adónde puede ir el formulario; Chrome lo aplica también a la redirección que sigue al envío.
+ */
+export function page(title: string, body: string, status = 200, headers: HeadersInit = {}, formAction = "'self'") {
   const h = new Headers(headers);
   h.set('Content-Type', 'text/html; charset=utf-8');
   h.set('Cache-Control', 'no-store');
   h.set('X-Frame-Options', 'DENY');
-  h.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'");
+  h.set('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action ${formAction}`);
   return new Response(
     `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)} · TODO-AI</title>

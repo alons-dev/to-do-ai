@@ -22,7 +22,14 @@ function consentPage(d: ConsentDescription, handle: string, headers: Headers) {
 <div class="row"><button name="decision" value="deny">Cancelar</button><button class="primary" name="decision" value="approve">Conectar</button></div></form>`,
     200,
     headers,
+    `'self' ${redirectSource(d.redirectUri)}`,
   );
+}
+
+/** Tras «Conectar» el navegador vuelve a la app (claude.ai, o localhost en Claude Code): la CSP debe permitirlo. */
+export function redirectSource(redirectUri: string) {
+  const u = new URL(redirectUri);
+  return u.protocol === 'http:' || u.protocol === 'https:' ? u.origin : u.protocol;
 }
 
 export async function handleAuthorize(request: Request, env: Env, url: URL, oauth: OAuthHelpers): Promise<Response> {
