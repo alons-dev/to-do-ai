@@ -464,7 +464,7 @@ const when = (ms: number) => {
 
 // ── Tarea nueva ──
 // «+ Añadir tarea» abre una tarea en blanco al final de la categoría, con P y C como las demás.
-// Enter la crea y abre otra; Esc, o salir sin escribir nada, la descarta. Sobrevive a los repintados.
+// Enter o «+» la crean; ✕, Esc o salir sin escribir nada la descartan. Sobrevive a los repintados.
 interface Draft extends Levels {
   sectionId: number;
   text: string;
@@ -479,22 +479,29 @@ function openDraft(sectionId: number) {
 
 const focusDraft = () => document.querySelector<HTMLTextAreaElement>('.draft-input')?.focus();
 
-function createDraft(again: boolean) {
+function createDraft() {
   if (!draft) return;
   const { sectionId, text, p, c } = draft;
-  draft = again ? { sectionId, text: '', p: null, c: null, rp: null, rc: null } : null;
+  draft = null;
   if (!text.trim()) return render();
   // La tarea nueva nace en el estado del filtro activo, para que se vea donde la añades.
-  change('POST', `/sections/${sectionId}/tasks`, { text: text.trim(), status: filter ?? 'todo', p, c }).then(() => again && focusDraft());
+  change('POST', `/sections/${sectionId}/tasks`, { text: text.trim(), status: filter ?? 'todo', p, c });
+}
+
+function discardDraft() {
+  draft = null;
+  render();
 }
 
 function draftItem(d: Draft) {
   // Textarea que crece y parte las líneas igual que el texto de la tarea ya creada.
   const input = el('textarea', { class: 'edit draft-input', rows: 1, placeholder: 'Escribe la tarea…' });
   input.value = d.text;
-  const plus = el('button', { class: 'add-btn' + (d.text.trim() ? ' ready' : ''), type: 'button', title: 'Crear tarea', onclick: () => createDraft(true) }, '+');
+  const plus = el('button', { class: 'add-btn' + (d.text.trim() ? ' ready' : ''), type: 'button', title: 'Crear tarea', onclick: createDraft }, '+');
   // Que pulsar el «+» no quite el foco al texto (si no, contaría como salir).
   plus.addEventListener('pointerdown', (e) => e.preventDefault());
+  const cancel = el('button', { class: 'icon del', type: 'button', title: 'Descartar', onclick: discardDraft }, '✕');
+  cancel.addEventListener('pointerdown', (e) => e.preventDefault());
   input.addEventListener('input', () => {
     // Una tarea es una sola línea: los saltos (al pegar) pasan a espacios.
     if (input.value.includes('\n')) input.value = input.value.replace(/\s*\n\s*/g, ' ');
@@ -516,8 +523,8 @@ function draftItem(d: Draft) {
   requestAnimationFrame(grow); // cuando ya está en la página y tiene ancho
   input.addEventListener('keydown', (e) => {
     if (e.isComposing) return;
-    if (e.key === 'Enter') e.preventDefault(), createDraft(true);
-    else if (e.key === 'Escape') (draft = null), render();
+    if (e.key === 'Enter') e.preventDefault(), createDraft();
+    else if (e.key === 'Escape') discardDraft();
   });
   // Al salir: si hay texto se crea; si no, se descarta. Elegir P o C no cuenta como salir.
   input.addEventListener('blur', () =>
@@ -525,7 +532,7 @@ function draftItem(d: Draft) {
       // Cambiar de ventana o de app no cuenta: al volver sigue a medio escribir.
       if (draft !== d || menu || document.activeElement === input || !document.hasFocus() || document.hidden) return;
       if (document.querySelector('.draft-input') !== input) return; // ya se repintó
-      createDraft(false);
+      createDraft();
     }, 150),
   );
   const set = (field: 'p' | 'c') => (v: number | null) => {
@@ -542,8 +549,13 @@ function draftItem(d: Draft) {
       plus,
       el('div', { class: 'levels' }, levelBadge(d, 'p', set('p')), levelBadge(d, 'c', set('c'))),
       el('div', { class: 'text draft-text' }, id, input),
-      // Hueco de 💬 y ✕, para que las líneas se partan donde lo harán al crearla.
-      el('div', { class: 'actions draft-space', 'aria-hidden': 'true' }, el('span', { class: 'icon' }, '💬'), el('span', { class: 'icon' }, '✕')),
+      el(
+        'div',
+        { class: 'actions' },
+        // Hueco de 💬, para que las líneas se partan donde lo harán al crearla.
+        el('span', { class: 'icon draft-space', 'aria-hidden': 'true' }, '💬'),
+        cancel,
+      ),
     ),
   );
 }
