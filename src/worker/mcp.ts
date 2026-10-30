@@ -15,8 +15,8 @@ How to work with it:
 - When you start a task, set it to "doing". When you finish it, set it to "done" and add_comment with what you did: for code, the branch, PR link and checks you ran; for questions, the answer itself.
 - Never archive tasks: the owner reviews "done" tasks and archives them.
 - If you need something from the owner, ask in a comment and leave the task in "todo".
-- Priority (p) and complexity (c) are set only by the owner. When you create a task, suggest them as rp / rc (0–3); never set p or c.
-- The model for a task comes from the owner's complexity c: no c → Opus 5.5 medium effort; c=0 → Haiku 5.5; c=1 → Sonnet 5.5; c=2 → Opus 5.5 high effort; c=3 → Opus 5.5 max effort. Suggestions (rc) don't count. Delegate to a subagent with that model/effort when you can; otherwise say which model the task calls for.
+- When you create a task, set its priority p (0 urgent … 3 low) and complexity c (0 very simple … 3 very complex). After that they belong to the owner, who may change them: never change p or c of an existing task.
+- The model for a task comes from its complexity c: no c → Opus 5.5 medium effort; c=0 → Haiku 5.5; c=1 → Sonnet 5.5; c=2 → Opus 5.5 high effort; c=3 → Opus 5.5 max effort. Old tasks may carry suggestions rp / rc: they don't count. Delegate to a subagent with that model/effort when you can; otherwise say which model the task calls for.
 - Add a task for every new piece of work that comes up while talking with the owner, in the section where it fits.
 - Write task texts and comments in the owner's language (Spanish by default): short and direct.`;
 
@@ -126,19 +126,19 @@ export function buildServer(store: Store) {
     'add_task',
     {
       title: 'Añadir tarea',
-      description: 'Add a task to a project. The section is created if it does not exist (default: the first section). Suggest priority rp and complexity rc (0–3).',
+      description: 'Add a task to a project with its priority p and complexity c (0–3). The section is created if it does not exist (default: the first section).',
       inputSchema: {
         project: z.string().describe('Project id or name'),
         text: z.string().trim().min(1).max(2000),
         section: z.string().trim().min(1).max(80).optional(),
-        rp: level.optional().describe('Suggested priority: 0 urgent … 3 low'),
-        rc: level.optional().describe('Suggested complexity: 0 very simple … 3 very complex'),
+        p: level.describe('Priority: 0 urgent … 3 low'),
+        c: level.describe('Complexity: 0 very simple … 3 very complex'),
       },
     },
-    safe(async ({ project, text, section, rp, rc }) => {
+    safe(async ({ project, text, section, p, c }) => {
       const projectId = await store.resolveProject(project);
       const sectionId = section ? await store.sectionByName(projectId, section) : await store.firstSection(projectId);
-      const { number } = await store.addTask(sectionId, { text, rp, rc, createdBy: 'agent' });
+      const { number } = await store.addTask(sectionId, { text, p, c, createdBy: 'agent' });
       return ok(`Added task #${number}.`);
     }),
   );
@@ -147,22 +147,20 @@ export function buildServer(store: Store) {
     'update_task',
     {
       title: 'Actualizar tarea',
-      description: 'Change a task: status (todo, doing, done — never archived), text, section, or your suggestions rp / rc. Priority p and complexity c belong to the owner.',
+      description: 'Change a task: status (todo, doing, done — never archived), text or section. Priority p and complexity c belong to the owner once the task exists.',
       inputSchema: {
         project: projectRef,
         task: taskRef,
         status: z.enum(['todo', 'doing', 'done']).optional(),
         text: z.string().trim().min(1).max(2000).optional(),
         section: z.string().trim().min(1).max(80).optional().describe('Move to this section (created if missing)'),
-        rp: level.optional(),
-        rc: level.optional(),
       },
     },
-    safe(async ({ project, task, status, text, section, rp, rc }) => {
+    safe(async ({ project, task, status, text, section }) => {
       const projectId = await store.resolveProject(project);
       const id = await store.taskId(projectId, task);
       const sectionId = section ? await store.sectionByName(projectId, section) : undefined;
-      await store.updateTask(id, { status, text, sectionId, rp, rc });
+      await store.updateTask(id, { status, text, sectionId });
       return ok(`Updated task #${task}${status ? ` → ${status}` : ''}.`);
     }),
   );

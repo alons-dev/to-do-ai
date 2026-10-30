@@ -107,6 +107,10 @@ a { color: var(--accent); }
 input.edit, input.add, textarea.add { width: 100%; font: inherit; color: var(--text); background: transparent; border: 0; outline: none; padding: 0; }
 textarea.add { resize: none; field-sizing: content; min-height: 1.5em; max-height: 40vh; }
 .add-row { display: flex; gap: 8px; align-items: center; padding: 9px 12px 9px 16px; color: var(--muted); }
+.add-btn { border: 0; background: none; color: var(--muted); font: inherit; font-size: 16px; line-height: 1; width: 24px; height: 24px;
+           margin: -4px -6px -4px -7px; border-radius: 6px; flex: none; cursor: default; }
+.add-btn.ready { color: var(--accent); cursor: pointer; }
+.add-btn.ready:hover, .add-btn.ready:active { color: #fff; background: var(--accent); }
 .add-row input::placeholder, .add-row textarea::placeholder { color: var(--muted); }
 .add-row select { font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted); background: var(--hover);
                   border: 1px solid var(--line); border-radius: 5px; padding: 2px 4px; }
