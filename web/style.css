@@ -225,3 +225,30 @@ body.logged-out header { display: none; }
   .details { padding-left: 12px; }
   .wide { display: none; } /* en el móvil, solo el icono */
 }
+
+/* ── Proyectos compartidos ── */
+.avatar { display: inline-block; border-radius: 50%; flex: none; object-fit: cover; background: var(--line); vertical-align: middle; }
+.avatar.initial { display: inline-flex; align-items: center; justify-content: center; color: var(--card); background: var(--muted); font-weight: 650; }
+.shared { display: inline-flex; align-items: center; font-size: 11px; color: var(--muted); }
+.shared .avatar { margin-left: -5px; box-shadow: 0 0 0 2px var(--card); }
+.shared .avatar:first-child { margin-left: 0; }
+.people { display: inline-flex; align-items: center; gap: 4px; }
+.person { position: relative; display: inline-flex; border-radius: 50%; opacity: .45; transition: opacity .2s; }
+.person.on { opacity: 1; }
+.person.on::after { content: ''; position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px; border-radius: 50%; background: var(--done); box-shadow: 0 0 0 2px var(--bg); }
+.agent-badge { position: absolute; top: -6px; right: -8px; font: 700 8px/1 system-ui, sans-serif; padding: 2px 3px; border-radius: 4px; background: var(--accent); color: #fff; }
+.tag.editing { --c: var(--accent); display: inline-flex; align-items: center; gap: 3px; padding-left: 2px; animation: pulse 1.6s ease-in-out infinite; }
+.tag.live-tag { --c: var(--doing); }
+li.task.live > .row { animation: live-flash var(--live-ms, 6s) ease-out forwards; }
+@keyframes live-flash { from { background: color-mix(in srgb, var(--doing) 22%, transparent); } to { background: transparent; } }
+@keyframes pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { li.task.live > .row, .tag.editing { animation: none; } li.task.live > .row { background: color-mix(in srgb, var(--doing) 12%, transparent); } }
+.members { display: grid; gap: 6px; margin: 12px 0; }
+.member { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.member a, .member span { flex: 1; color: var(--text); text-decoration: none; }
+.member small { color: var(--muted); }
+.member .icon.del { visibility: visible; }
+.member-add { display: flex; gap: 8px; }
+.member-add input { flex: 1; }
+.dialog p.error { color: var(--danger); min-height: 0; margin: 6px 0 0; }
+.dialog p.error:empty { display: none; }

@@ -32,7 +32,7 @@ npx wrangler secret put GITHUB_CLIENT_ID
 npx wrangler secret put GITHUB_CLIENT_SECRET
 ```
 
-Solo puede entrar la cuenta de `ALLOWED_LOGIN` en `wrangler.jsonc`.
+El dueño es la cuenta de `ALLOWED_LOGIN` en `wrangler.jsonc`. Las cuentas con las que compartas un proyecto entran con la misma OAuth App: no hay que configurar nada más.
 
 ## 4. Pasar tus listas
 
@@ -53,4 +53,4 @@ En la web, pulsa **ⓘ Conectar Claude** (arriba a la derecha) y sigue los pasos
 
 ## Límites del plan gratuito
 
-Sobran para una persona: 100 000 peticiones al día en Workers, 5 GB y 5 millones de lecturas diarias en D1, y 1000 escrituras diarias en KV (solo las usa el login del conector).
+Sobran para una persona y unos pocos amigos: 100 000 peticiones al día en Workers, 5 GB, 5 millones de lecturas y 100 000 filas escritas al día en D1, y 1000 escrituras diarias en KV (solo las usa el login del conector). La presencia en proyectos compartidos escribe una fila cada 15 s por pestaña abierta (unas 240 por hora).

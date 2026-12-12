@@ -1,8 +1,9 @@
-// Login de la web con GitHub. Solo entra la cuenta ALLOWED_LOGIN; la sesión es una cookie HttpOnly
-// con un token aleatorio cuyo hash vive en D1.
+// Login de la web con GitHub. Entran el dueño (ALLOWED_LOGIN) y quien tenga algún proyecto compartido;
+// la sesión es una cookie HttpOnly con un token aleatorio cuyo hash vive en D1.
 
+import { GITHUB_LOGIN } from '../shared/model';
 import { escape, page, type Env } from './env';
-import { Store } from './store';
+import { Store, type Viewer } from './store';
 
 const SESSION_COOKIE = '__Host-todo_session';
 const LOGIN_COOKIE = '__Host-todo_login';
@@ -37,13 +38,16 @@ export function safeNext(next: string | null): string {
   return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/';
 }
 
-/** La cuenta con sesión abierta, o null. */
+/** La cuenta con sesión abierta y acceso, o null. Si al colaborador le quitan todos los proyectos, deja de entrar. */
 export async function currentLogin(request: Request, env: Env): Promise<string | null> {
   const token = cookie(request, SESSION_COOKIE);
   if (!token) return null;
-  const login = await new Store(env.DB).sessionLogin(await sha256(token));
-  return login && sameLogin(login, env.ALLOWED_LOGIN) ? login : null;
+  const store = new Store(env.DB);
+  const login = await store.sessionLogin(await sha256(token));
+  return login && (await store.canEnter(login, env.ALLOWED_LOGIN)) ? login : null;
 }
+
+export const viewerFor = (login: string, env: Env, via: Viewer['via']): Viewer => ({ login, owner: sameLogin(login, env.ALLOWED_LOGIN), via });
 
 async function startSession(env: Env, login: string, next: string, extra: string[] = []) {
   const token = randomToken();
@@ -60,7 +64,13 @@ const denied = (message: string, status = 403) =>
 export async function handleAuth(request: Request, env: Env, url: URL): Promise<Response> {
   if (url.pathname === '/auth/login' && request.method === 'GET') {
     const next = safeNext(url.searchParams.get('next'));
-    if (env.DEV_LOGIN && isLoopback(url)) return startSession(env, env.DEV_LOGIN, next);
+    if (env.DEV_LOGIN && isLoopback(url)) {
+      // Solo en local: `?as=usuario` entra como un colaborador, para probar los proyectos compartidos.
+      const as = url.searchParams.get('as');
+      const login = as && GITHUB_LOGIN.test(as) ? as : env.DEV_LOGIN;
+      if (!(await new Store(env.DB).canEnter(login, env.ALLOWED_LOGIN))) return denied('Esta cuenta de GitHub no tiene acceso a TODO-AI.');
+      return startSession(env, login, next);
+    }
     if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return denied('Falta configurar el login de GitHub (GITHUB_CLIENT_ID y GITHUB_CLIENT_SECRET).', 500);
     const state = randomToken();
     const github = new URL('https://github.com/login/oauth/authorize');
@@ -96,7 +106,9 @@ export async function handleAuth(request: Request, env: Env, url: URL): Promise<
       headers: { Authorization: `Bearer ${access_token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'todo-ai' },
     });
     const user = (await userRes.json()) as { login?: string };
-    if (!user.login || !sameLogin(user.login, env.ALLOWED_LOGIN)) return denied('Esta cuenta de GitHub no tiene acceso a TODO-AI.');
+    if (!user.login || !(await new Store(env.DB).canEnter(user.login, env.ALLOWED_LOGIN))) {
+      return denied('Esta cuenta de GitHub no tiene acceso a TODO-AI. Pide al dueño que comparta contigo un proyecto.');
+    }
     return startSession(env, user.login, safeNext(decodeURIComponent(next ?? '')), [setCookie(LOGIN_COOKIE, '', 0)]);
   }
 

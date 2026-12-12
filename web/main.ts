@@ -4,13 +4,17 @@ import {
   COMPLEXITY,
   DEFAULT_MODEL,
   emptyCounts,
+  GITHUB_LOGIN,
   MODEL,
   modelFor,
+  parseActor,
   PRIORITY,
   STATUS_LABEL,
   STATUSES,
   type Author,
+  type Comment,
   type Counts,
+  type Presence,
   type ProjectDetail,
   type ProjectKind,
   type ProjectSummary,
@@ -29,6 +33,23 @@ let detail: ProjectDetail | null = null;
 let version: number | null = null;
 let filter: Status | null = null;
 const expanded = new Set<number>(); // tareas con los detalles abiertos
+
+// ── Quién soy y quién más está (proyectos compartidos) ──
+interface Me {
+  login: string;
+  owner: boolean;
+  ownerLogin: string;
+}
+let me: Me | null = null;
+let online: Presence[] = [];
+const same = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+/** Lo antiguo no guarda autor: es del dueño. */
+const whoOf = (login: string | null | undefined) => login ?? me?.ownerLogin ?? null;
+const isMe = (login: string | null | undefined) => same(whoOf(login), me?.login);
+const isShared = () => !!detail?.members?.length;
+/** Tareas que acaba de cambiar otra persona (o un agente): se resaltan unos segundos. */
+const live = new Map<number, { by: string; until: number }>();
+const LIVE_MS = 6000;
 let folded = new Set<number>(); // categorías plegadas (por proyecto, en este navegador)
 
 const foldKey = () => 'todo-ai-folded:' + projectId;
@@ -173,15 +194,33 @@ async function refresh() {
       return null;
     });
     if (id !== projectId || !d) return;
+    markLive(detail, d);
     detail = d;
+    // Al entrar en un proyecto compartido (o al compartirlo), los demás te ven enseguida.
+    if (isShared() && Date.now() - lastBeat > 14000) heartbeat();
   } else {
     projects = await api<ProjectSummary[]>('GET', '/projects');
   }
   render();
 }
 
+/** Compara con lo que había y resalta lo que cambió otra persona o un agente. */
+function markLive(before: ProjectDetail | null, after: ProjectDetail) {
+  if (!before || before.project.id !== after.project.id) return;
+  const old = new Map(before.sections.flatMap((s) => s.tasks).map((t) => [t.id, t.updatedAt]));
+  const now = Date.now();
+  for (const t of after.sections.flatMap((s) => s.tasks)) {
+    if (old.get(t.id) === t.updatedAt) continue;
+    const { login, agent } = parseActor(t.updatedBy ?? (old.has(t.id) ? null : t.createdLogin));
+    if (!agent && isMe(login)) continue; // lo he hecho yo
+    live.set(t.id, { by: agent ? (isMe(login) ? 'Tu Claude' : 'Claude de ' + whoOf(login)) : whoOf(login) ?? '', until: now + LIVE_MS });
+  }
+  if (live.size) setTimeout(() => !typing() && render(), LIVE_MS + 50);
+}
+
 function showLogin() {
   for (const id of ['home', 'project', 'back', 'search-btn', 'connect-btn', 'logout-btn']) $(id).hidden = true;
+  me = null;
   $('login').hidden = false;
   document.body.classList.add('logged-out'); // la tarjeta de entrada ya lleva el nombre
   $('title').textContent = 'TODO-AI';
@@ -194,8 +233,12 @@ async function route() {
   const m = location.hash.match(/^#\/p\/([\w-]+)/);
   const id = m ? m[1] : null;
   if (id !== projectId) {
+    if (projectId && isShared()) api('DELETE', `/projects/${projectId}/presence`).catch(() => {});
     projectId = id;
     detail = null;
+    online = [];
+    live.clear();
+    lastBeat = 0;
     filter = null;
     draft = null;
     expanded.clear();
@@ -215,6 +258,7 @@ async function route() {
     document.title = 'TODO-AI';
   }
   try {
+    me ??= await api<Me>('GET', '/me');
     await refresh();
     $('login').hidden = true;
     document.body.classList.remove('logged-out');
@@ -232,8 +276,11 @@ setInterval(async () => {
   if (document.hidden || !$('login').hidden || menu || drag || document.querySelector('.overlay, .icon.del.armed')) return;
   if (typing()) return;
   try {
-    const v = await api<{ version: number }>('GET', '/version');
+    const id = projectId;
+    const v = await api<{ version: number; online?: Presence[] }>('GET', '/version' + (id && isShared() ? '?project=' + id : ''));
+    const moved = !!v.online && id === projectId && setOnline(v.online);
     if (v.version !== version) await refresh();
+    else if (moved) render();
     if ($('saved').classList.contains('err') && $('saved').textContent === 'Sin conexión') setSaved('');
   } catch (e) {
     if (e instanceof Unauthorized) showLogin();
@@ -242,6 +289,38 @@ setInterval(async () => {
 }, 4000);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && $('login').hidden && !typing()) refresh().catch(handleError);
+  if (!document.hidden) heartbeat();
+});
+
+/** Guarda quién está; true si cambió algo que se ve. */
+function setOnline(list: Presence[]) {
+  const key = (l: Presence[]) => JSON.stringify(l.map((p) => [p.login, p.client, p.editing]));
+  const changed = key(list) !== key(online);
+  online = list;
+  return changed;
+}
+
+// En un proyecto compartido, la web avisa de que sigues ahí cada 15 s (y al empezar o dejar de editar una tarea).
+let editingTask: number | null = null;
+let lastBeat = 0;
+async function heartbeat() {
+  const id = projectId;
+  if (!id || !isShared() || document.hidden || !$('login').hidden) return;
+  lastBeat = Date.now();
+  try {
+    const r = await api<{ online: Presence[] }>('POST', `/projects/${id}/presence`, { editing: editingTask });
+    if (id === projectId && setOnline(r.online) && !typing()) render();
+  } catch {}
+}
+setInterval(heartbeat, 15000);
+function setEditing(taskId: number | null) {
+  if (editingTask === taskId) return;
+  editingTask = taskId;
+  heartbeat();
+}
+window.addEventListener('pagehide', () => {
+  // keepalive: la petición sale aunque se cierre la página.
+  if (projectId && isShared()) fetch(`/api/projects/${projectId}/presence`, { method: 'DELETE', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
 });
 
 /** Hay algo a medio escribir: no se repinta para no perderlo. */
@@ -299,9 +378,11 @@ const isSubmit = (e: KeyboardEvent) => e.key === 'Enter' && !e.shiftKey && !e.is
 function editTask(target: HTMLElement, task: Task) {
   const { box, input } = taskTextarea(task.number, task.text, '');
   let done = false;
+  setEditing(task.id);
   const finish = (ok: boolean) => {
     if (done) return;
     done = true;
+    setEditing(null);
     const v = input.value.trim();
     if (ok && v && v !== task.text) patchTask(task, { text: v });
     else render();
@@ -479,7 +560,16 @@ function taskItem(task: Task) {
       deleteButton('Eliminar tarea', () => change('DELETE', '/tasks/' + task.id)),
     ),
   );
-  const li = el('li', { class: 'task s-' + task.status, 'data-task-id': task.id }, row);
+  // Proyecto compartido: quién la está editando ahora y quién la acaba de cambiar.
+  const editors = online.filter((o) => o.client === 'web' && o.editing === task.id && !same(o.login, me?.login));
+  const recent = live.get(task.id);
+  const fresh = recent && recent.until > Date.now() ? recent : null;
+  row.querySelector('.actions')!.prepend(
+    ...editors.map((o) => el('span', { class: 'tag editing', title: o.login + ' está editando esta tarea' }, avatar(o.login, 14), '✎')),
+    ...(fresh ? [el('span', { class: 'tag live-tag', title: 'Cambio de ' + fresh.by }, fresh.by)] : []),
+  );
+  const li = el('li', { class: 'task s-' + task.status + (fresh ? ' live' : ''), 'data-task-id': task.id }, row);
+  if (fresh) li.style.setProperty('--live-ms', fresh.until - Date.now() + 'ms');
   if (expanded.has(task.id)) {
     li.append(
       el(
@@ -494,7 +584,7 @@ function taskItem(task: Task) {
           el(
             'div',
             { class: 'comment' + (c.author === 'agent' ? ' agent' : '') },
-            el('div', { class: 'body' }, el('span', { class: 'who' }, (c.author === 'agent' ? 'Claude' : 'Tú') + ' · ' + when(c.createdAt)), rich(c.text)),
+            el('div', { class: 'body' }, el('span', { class: 'who' }, commentAuthor(c) + ' · ' + when(c.createdAt)), rich(c.text)),
             deleteButton('Eliminar comentario', () => change('DELETE', '/comments/' + c.id)),
           ),
         ),
@@ -503,6 +593,25 @@ function taskItem(task: Task) {
     );
   }
   return li;
+}
+
+/** «Tú», «Claude», o quién (y de quién es el agente) en un proyecto compartido. */
+function commentAuthor(c: Comment) {
+  const mine = isMe(c.login);
+  if (c.author === 'agent') return mine || !isShared() ? 'Claude' : 'Claude de ' + whoOf(c.login);
+  return mine ? 'Tú' : whoOf(c.login) ?? 'Tú';
+}
+
+/** Foto de GitHub; si no carga, la inicial. */
+function avatar(login: string, size = 22) {
+  // Un color por persona, para distinguir dos iniciales iguales.
+  const hue = [...login.toLowerCase()].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
+  const fallback = () =>
+    el('span', { class: 'avatar initial', title: login, style: `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.5)}px;background:hsl(${hue} 45% 52%)` }, login[0]?.toUpperCase() ?? '?');
+  if (!GITHUB_LOGIN.test(login)) return fallback();
+  const img = el('img', { class: 'avatar', src: `https://avatars.githubusercontent.com/${login}?s=${size * 2}`, alt: '', width: size, height: size, loading: 'lazy', referrerpolicy: 'no-referrer' });
+  img.addEventListener('error', () => img.replaceWith(fallback()));
+  return img;
 }
 
 const when = (ms: number) => {
@@ -698,15 +807,44 @@ function renderHome() {
           'div',
           { class: 'project-head' },
           el('h2', {}, highlight(p.name)),
+          p.members.length ? sharedBadge(p.members) : null,
           el('span', { class: 'kind' }, p.repo ?? KIND_LABEL[p.kind]),
-          el('button', { class: 'icon', title: 'Editar proyecto', onclick: (e: Event) => (e.stopPropagation(), projectDialog(p)) }, '✎'),
-          deleteButton(`Eliminar el proyecto y sus ${STATUSES.reduce((n, s) => n + p.counts[s], 0)} tareas`, () => change('DELETE', '/projects/' + p.id)),
+          // Editar y borrar el proyecto: solo el dueño.
+          me?.owner ? el('button', { class: 'icon', title: 'Editar proyecto', onclick: (e: Event) => (e.stopPropagation(), projectDialog(p)) }, '✎') : null,
+          me?.owner ? deleteButton(`Eliminar el proyecto y sus ${STATUSES.reduce((n, s) => n + p.counts[s], 0)} tareas`, () => change('DELETE', '/projects/' + p.id)) : null,
         ),
         el('div', { class: 'bar' }, progressBar(p.counts)),
         el('div', { class: 'project-counts' }, STATUSES.map((s) => el('span', {}, dot(s), STATUS_LABEL[s] + ' ' + p.counts[s]))),
       ),
     ),
-    ...(searching ? [] : [el('div', { class: 'new-project' }, el('div', { class: 'add-row' }, addButton(newInput, create, 'Crear proyecto'), newInput, kind))]),
+    ...(searching || !me?.owner ? [] : [el('div', { class: 'new-project' }, el('div', { class: 'add-row' }, addButton(newInput, create, 'Crear proyecto'), newInput, kind))]),
+  );
+}
+
+/** «Compartido» en la tarjeta del proyecto: las fotos de quien lo comparte. */
+function sharedBadge(members: string[]) {
+  const all = [me?.ownerLogin ?? '', ...members].filter((l) => l && !same(l, me?.login));
+  return el('span', { class: 'shared', title: 'Compartido: ' + [me?.ownerLogin, ...members].join(', ') }, all.slice(0, 4).map((l) => avatar(l, 18)), all.length > 4 ? '+' + (all.length - 4) : null);
+}
+
+/** Quién hay en el proyecto y quién está ahora (en la web o con su agente). */
+function people(members: string[]) {
+  // Los demás (tú ya sabes que estás).
+  const all = [me?.ownerLogin ?? '', ...members].filter((l) => l && !same(l, me?.login));
+  return el(
+    'div',
+    { class: 'people' },
+    all.map((login) => {
+      const web = online.some((o) => o.client === 'web' && same(o.login, login));
+      const agent = online.some((o) => o.client === 'agent' && same(o.login, login));
+      const status = [web ? 'aquí ahora' : 'no está', agent ? 'su Claude está trabajando' : ''].filter(Boolean).join(' · ');
+      return el(
+        'span',
+        { class: 'person' + (web ? ' on' : ''), title: login + (same(login, me?.ownerLogin) ? ' (dueño)' : '') + ': ' + status },
+        avatar(login, 22),
+        agent ? el('span', { class: 'agent-badge' }, 'IA') : null,
+      );
+    }),
   );
 }
 
@@ -718,7 +856,9 @@ function renderHeader(d: ProjectDetail) {
     ...[
     el('span', { class: 'kind' }, KIND_LABEL[project.kind]),
     project.repo ? el('a', { href: 'https://github.com/' + project.repo, target: '_blank', rel: 'noreferrer' }, project.repo) : null,
-    el('button', { class: 'icon', title: 'Editar proyecto', onclick: () => projectDialog(project) }, '✎ Editar'),
+    me?.owner ? el('button', { class: 'icon', title: 'Editar proyecto', onclick: () => projectDialog(project) }, '✎ Editar') : null,
+    me?.owner ? el('button', { class: 'icon', title: 'Compartir con amigos', onclick: () => shareDialog(project.id, project.name) }, d.members?.length ? '👥 Compartido' : '👥 Compartir') : null,
+    d.members?.length ? people(d.members) : null,
     project.description ? el('div', { class: 'desc' }, rich(project.description)) : null,
     ].filter((n) => n !== null),
   );
@@ -786,7 +926,7 @@ function render() {
               change('PATCH', '/sections/' + section.id, { name });
             });
           } }, '✎'),
-          deleteButton(`Eliminar la categoría y sus ${section.tasks.length} tareas`, () => change('DELETE', '/sections/' + section.id)),
+          me?.owner ? deleteButton(`Eliminar la categoría y sus ${section.tasks.length} tareas`, () => change('DELETE', '/sections/' + section.id)) : null,
         ),
         el(
           'ul',
@@ -903,6 +1043,60 @@ function projectDialog(p: { id: string; name: string; kind: ProjectKind; repo: s
     el('div', { class: 'buttons' }, el('button', { class: 'chip', onclick: () => close() }, 'Cancelar'), el('button', { class: 'chip primary', onclick: save }, 'Guardar')),
   );
   name.focus();
+}
+
+/** Compartir un proyecto: el dueño añade amigos por su usuario de GitHub y los puede quitar. */
+async function shareDialog(id: string, name: string) {
+  let members: string[] = [];
+  const list = el('div', { class: 'members' });
+  const error = el('p', { class: 'error' });
+  const input = el('input', { placeholder: 'usuario de GitHub', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'off' });
+  const paint = () =>
+    list.replaceChildren(
+      el('div', { class: 'member' }, avatar(me!.ownerLogin, 24), el('span', {}, me!.ownerLogin), el('small', {}, 'dueño')),
+      ...members.map((login) =>
+        el(
+          'div',
+          { class: 'member' },
+          avatar(login, 24),
+          el('a', { href: 'https://github.com/' + login, target: '_blank', rel: 'noreferrer' }, login),
+          deleteButton('Dejar de compartir con ' + login, async () => {
+            await api('DELETE', `/projects/${id}/members/${login}`).catch((e) => (error.textContent = e.message));
+            await load();
+          }),
+        ),
+      ),
+    );
+  const load = async () => {
+    members = await api<string[]>('GET', `/projects/${id}/members`);
+    paint();
+    refresh().catch(() => {});
+  };
+  const add = async () => {
+    const login = input.value.trim();
+    if (!login) return input.focus();
+    error.textContent = '';
+    try {
+      await api('POST', `/projects/${id}/members`, { login });
+      input.value = '';
+      await load();
+    } catch (e) {
+      error.textContent = e instanceof Error ? e.message : 'No se pudo compartir';
+    }
+  };
+  input.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && add());
+  const close = dialog(
+    el('h2', {}, 'Compartir «' + name + '»'),
+    el('p', {}, 'Tus amigos entran aquí con su GitHub y solo ven este proyecto. Pueden crear, editar y comentar tareas, también con su propio Claude conectado a la misma URL. No pueden borrar el proyecto ni sus categorías.'),
+    list,
+    el('div', { class: 'member-add' }, input, el('button', { class: 'chip primary', onclick: add }, 'Añadir')),
+    error,
+    el('h3', {}, 'Pásales'),
+    copyRow(location.origin),
+    el('div', { class: 'buttons' }, el('button', { class: 'chip', onclick: () => close() }, 'Cerrar')),
+  );
+  input.focus();
+  await load().catch((e) => (error.textContent = e.message));
 }
 
 function copyRow(text: string) {

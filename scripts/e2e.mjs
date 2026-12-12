@@ -32,6 +32,34 @@ const api = async (method, path, body, extra = {}) => {
 
 const step = (name) => console.log('·', name);
 
+/** Conecta un cliente MCP con la sesión que haya en `jar` (registro, permiso y token) y devuelve `call`. */
+async function connectMcp() {
+  const redirectUri = 'http://localhost:9998/callback';
+  const reg = await (await http('/oauth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'E2E bis', redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' }) })).json();
+  const verifier = randomBytes(32).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: redirectUri, code_challenge: challenge, code_challenge_method: 'S256', state: 's', scope: 'tasks', resource: BASE + '/mcp' });
+  const page = await (await http('/authorize?' + q)).text();
+  const handle = page.match(/name="handle" value="([^"]+)"/)[1];
+  const ok = await http('/authorize', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: BASE }, body: new URLSearchParams({ handle, decision: 'approve' }) });
+  const code = new URL(ok.headers.get('Location')).searchParams.get('code');
+  const { access_token } = await (await http('/oauth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: reg.client_id, code_verifier: verifier, resource: BASE + '/mcp' }) })).json();
+  assert.ok(access_token);
+  let id = 0;
+  const rpc = async (method, params) => {
+    const res = await fetch(BASE + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + access_token, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-06-18' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) });
+    assert.equal(res.status, 200, await res.clone().text());
+    return (await res.json()).result;
+  };
+  await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e-bis', version: '1' } });
+  const call = async (name, args) => {
+    const r = await rpc('tools/call', { name, arguments: args });
+    return { text: r.content.map((c) => c.text).join('\n'), isError: !!r.isError };
+  };
+  call.token = access_token;
+  return call;
+}
+
 // ── Web ──
 step('sin sesión: 401');
 assert.equal((await api('GET', '/projects')).status, 401);
@@ -229,6 +257,79 @@ assert.equal((await api('PATCH', '/tasks/' + ideaId, { status: 'todo' })).status
 const ideas = (await api('GET', '/projects')).data.find((p) => p.id === pid).counts;
 assert.deepEqual([ideas.idea, ideas.todo], [1, 3]);
 assert.equal((await api('DELETE', '/tasks/' + webIdea.id)).status, 200);
+
+step('compartir: el dueño añade a una amiga por su usuario de GitHub');
+const FRIEND = 'amiga-e2e';
+for (const p of (await api('GET', '/projects')).data.filter((p) => p.name === 'Privado E2E')) await api('DELETE', '/projects/' + p.id);
+const privado = (await api('POST', '/projects', { name: 'Privado E2E', kind: 'life' })).data.id;
+assert.equal((await api('POST', `/projects/${pid}/members`, { login: 'no válido!' })).status, 400);
+assert.equal((await api('POST', `/projects/${pid}/members`, { login: 'alons-dev' })).status, 403, 'el dueño ya tiene acceso');
+assert.equal((await api('POST', `/projects/${pid}/members`, { login: '@Amiga-E2E' })).status, 201);
+assert.deepEqual((await api('GET', `/projects/${pid}/members`)).data, [FRIEND]);
+assert.deepEqual((await api('GET', '/projects')).data.find((p) => p.id === pid).members, [FRIEND]);
+
+step('compartir: sin proyectos compartidos no se entra');
+const ownerJar = new Map(jar);
+jar.clear();
+assert.equal((await http('/auth/login?as=nadie-e2e')).status, 403);
+
+step('compartir: la amiga solo ve y toca lo compartido');
+assert.equal((await http('/auth/login?as=' + FRIEND)).status, 302);
+const me2 = (await api('GET', '/me')).data;
+assert.deepEqual([me2.login, me2.owner, me2.ownerLogin], [FRIEND, false, 'alons-dev']);
+assert.deepEqual((await api('GET', '/projects')).data.map((p) => p.id), [pid]);
+assert.equal((await api('GET', '/projects/' + privado)).status, 404, 'lo no compartido «no existe»');
+assert.equal((await api('POST', '/projects', { name: 'Mío' })).status, 403);
+assert.equal((await api('PATCH', '/projects/' + pid, { name: 'Robado' })).status, 403);
+assert.equal((await api('DELETE', '/projects/' + pid)).status, 403);
+assert.equal((await api('POST', `/projects/${pid}/members`, { login: 'otro' })).status, 403);
+assert.equal((await api('DELETE', '/sections/' + sectionId)).status, 403, 'borrar categorías: solo el dueño');
+const privSection = (await api('POST', `/projects/${privado}/sections`, { name: 'x' })).status;
+assert.equal(privSection, 404);
+const friendTask = (await api('POST', `/sections/${sectionId}/tasks`, { text: 'Tarea de la amiga', p: 2 })).data;
+assert.equal((await api('PATCH', '/tasks/' + friendTask.id, { status: 'doing' })).status, 200);
+await api('POST', `/tasks/${friendTask.id}/comments`, { text: 'Me pongo con ella' });
+const seen = (await api('POST', `/projects/${pid}/presence`, { editing: friendTask.id })).data.online;
+assert.ok(seen.some((o) => o.login === FRIEND && o.client === 'web' && o.editing === friendTask.id));
+const friendView = (await api('GET', '/projects/' + pid)).data;
+const ft = friendView.sections.flatMap((s) => s.tasks).find((x) => x.id === friendTask.id);
+assert.deepEqual([ft.createdLogin, ft.updatedBy, ft.comments[0].login], [FRIEND, FRIEND, FRIEND]);
+assert.deepEqual(friendView.members, [FRIEND]);
+
+step('compartir: el agente de la amiga, con su propio login OAuth');
+const friendCall = await connectMcp();
+const friendList = (await friendCall('list_projects', {})).text;
+assert.match(friendList, /Prueba E2E/);
+assert.doesNotMatch(friendList, /Privado E2E/);
+assert.equal((await friendCall('get_project', { project: privado })).isError, true);
+assert.equal((await friendCall('create_project', { name: 'Mío', kind: 'life' })).isError, true);
+await friendCall('add_comment', { project: pid, task: friendTask.number, text: 'Hecho por el Claude de la amiga' });
+const friendMd = (await friendCall('get_project', { project: pid })).text;
+assert.match(friendMd, /compartido: @alons-dev, @amiga-e2e/);
+assert.match(friendMd, /Claude \(@amiga-e2e\): Hecho por el Claude de la amiga/);
+assert.match(friendMd, /@amiga-e2e: Me pongo con ella/);
+const friendJar = new Map(jar);
+
+step('compartir: el dueño ve quién está y quién cambió qué');
+jar.clear();
+for (const [k, v] of ownerJar) jar.set(k, v);
+const presence = (await api('GET', '/version?project=' + pid)).data.online;
+assert.ok(presence.some((o) => o.login === FRIEND && o.client === 'web' && o.editing === friendTask.id), 'la amiga en la web, editando');
+assert.ok(presence.some((o) => o.login === FRIEND && o.client === 'agent'), 'y su agente trabajando');
+const ownerSees = (await api('GET', '/projects/' + pid)).data.sections.flatMap((s) => s.tasks).find((x) => x.id === friendTask.id);
+assert.equal(ownerSees.updatedBy, FRIEND + '/agent', 'el último cambio fue de su agente');
+
+step('compartir: al quitarla deja de entrar (web y conector)');
+assert.equal((await api('DELETE', `/projects/${pid}/members/${FRIEND}`)).status, 200);
+assert.deepEqual((await api('GET', `/projects/${pid}/members`)).data, []);
+jar.clear();
+for (const [k, v] of friendJar) jar.set(k, v);
+assert.equal((await api('GET', '/projects')).status, 401);
+const gone = await fetch(BASE + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + friendCall.token, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+assert.equal(gone.status, 403);
+jar.clear();
+for (const [k, v] of ownerJar) jar.set(k, v);
+assert.equal((await api('DELETE', '/projects/' + privado)).status, 200);
 
 step('token caducado o falso: 401');
 assert.equal((await fetch(BASE + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer nope' } })).status, 401);
