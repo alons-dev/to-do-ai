@@ -1,10 +1,10 @@
 // API de la web (sesión con cookie). Solo JSON y del mismo origen: así ninguna otra web puede escribir.
 
 import { z } from 'zod';
-import { commentInput, projectInput, projectPatch, sectionInput, taskInput, taskMove, taskPatch } from '../shared/schemas';
-import { currentLogin } from './auth';
+import { commentInput, memberInput, presenceInput, projectInput, projectPatch, sectionInput, taskInput, taskMove, taskPatch } from '../shared/schemas';
+import { currentLogin, viewerFor } from './auth';
 import type { Env } from './env';
-import { NotFound, Store } from './store';
+import { Forbidden, NotFound, Store } from './store';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -14,11 +14,17 @@ async function body<T extends z.ZodType>(request: Request, schema: T): Promise<z
   return schema.parse(await request.json());
 }
 
-type Handler = (args: { store: Store; request: Request; params: string[]; login: string }) => Promise<Response>;
+type Handler = (args: { store: Store; request: Request; params: string[]; login: string; env: Env; url: URL }) => Promise<Response>;
 
 const routes: [string, RegExp, Handler][] = [
-  ['GET', /^\/api\/me$/, async ({ login }) => json({ login })],
-  ['GET', /^\/api\/version$/, async ({ store }) => json({ version: await store.version() })],
+  ['GET', /^\/api\/me$/, async ({ login, store, env }) => json({ login, owner: store.viewer!.owner, ownerLogin: env.ALLOWED_LOGIN })],
+  // Con ?project=<id>, también quién está ahora en ese proyecto (la web lo consulta cada pocos segundos).
+  ['GET', /^\/api\/version$/, async ({ store, url }) => {
+    const project = url.searchParams.get('project');
+    const version = await store.version();
+    if (!project) return json({ version });
+    return json({ version, online: await store.online(project) });
+  }],
 
   ['GET', /^\/api\/projects$/, async ({ store }) => json(await store.listProjects())],
   ['POST', /^\/api\/projects$/, async ({ store, request }) => json({ id: await store.createProject(await body(request, projectInput)) }, 201)],
@@ -72,6 +78,27 @@ const routes: [string, RegExp, Handler][] = [
     await store.deleteComment(Number(params[0]));
     return json({ ok: true });
   }],
+
+  // Compartir: solo el dueño añade o quita colaboradores.
+  ['GET', /^\/api\/projects\/([\w-]+)\/members$/, async ({ store, params }) => json(await store.members(params[0]))],
+  ['POST', /^\/api\/projects\/([\w-]+)\/members$/, async ({ store, request, params, env }) => {
+    await store.addMember(params[0], (await body(request, memberInput)).login, env.ALLOWED_LOGIN);
+    return json({ ok: true }, 201);
+  }],
+  ['DELETE', /^\/api\/projects\/([\w-]+)\/members\/([\w-]+)$/, async ({ store, params }) => {
+    await store.removeMember(params[0], params[1]);
+    return json({ ok: true });
+  }],
+
+  // Presencia: sigo aquí (y edito tal tarea), o me voy.
+  ['POST', /^\/api\/projects\/([\w-]+)\/presence$/, async ({ store, request, params }) => {
+    await store.heartbeat(params[0], 'web', (await body(request, presenceInput)).editing ?? null);
+    return json({ online: await store.online(params[0]) });
+  }],
+  ['DELETE', /^\/api\/projects\/([\w-]+)\/presence$/, async ({ store, params }) => {
+    await store.leave(params[0]);
+    return json({ ok: true });
+  }],
 ];
 
 export async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
@@ -87,9 +114,10 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
     const m = url.pathname.match(pattern);
     if (!m || method !== request.method) continue;
     try {
-      return await handler({ store: new Store(env.DB), request, params: m.slice(1), login });
+      return await handler({ store: new Store(env.DB, viewerFor(login, env, 'web')), request, params: m.slice(1), login, env, url });
     } catch (e) {
       if (e instanceof NotFound) return error(e.message, 404);
+      if (e instanceof Forbidden) return error(e.message, 403);
       if (e instanceof z.ZodError) return error(e.issues.map((i) => i.message).join('; '), 400);
       if (e instanceof SyntaxError) return error('JSON no válido', 400);
       throw e;

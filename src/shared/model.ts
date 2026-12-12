@@ -24,6 +24,8 @@ export type ProjectKind = 'code' | 'life';
 export interface Comment {
   id: number;
   author: Author;
+  /** Quién lo escribió (o de quién es el agente). null en lo antiguo = el dueño. */
+  login?: string | null;
   text: string;
   createdAt: number;
 }
@@ -41,6 +43,10 @@ export interface Task {
   rp: number | null;
   rc: number | null;
   createdBy: Author;
+  /** Quién la creó (o de quién es el agente). null en lo antiguo = el dueño. */
+  createdLogin?: string | null;
+  /** Último cambio: `login` o `login/agent`. */
+  updatedBy?: string | null;
   createdAt: number;
   updatedAt: number;
   comments: Comment[];
@@ -67,11 +73,32 @@ export interface Project {
 export type Counts = Record<Status, number>;
 export interface ProjectSummary extends Project {
   counts: Counts;
+  /** Con quién está compartido (usuarios de GitHub). */
+  members: string[];
 }
 export interface ProjectDetail {
   project: Project;
   sections: Section[];
+  members?: string[];
 }
+
+/** Quién está ahora en un proyecto: en la web (y qué tarea edita) o con su agente. */
+export interface Presence {
+  login: string;
+  client: 'web' | 'agent';
+  editing: number | null;
+  seenAt: number;
+}
+
+/** `updated_by` → quién y si fue su agente. */
+export function parseActor(v: string | null | undefined): { login: string | null; agent: boolean } {
+  if (!v) return { login: null, agent: false };
+  const agent = v.endsWith('/agent');
+  return { login: agent ? v.slice(0, -6) : v, agent };
+}
+
+/** Usuario de GitHub válido. */
+export const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 
 export const emptyCounts = (): Counts => ({ idea: 0, todo: 0, doing: 0, done: 0, archived: 0 });
 
@@ -149,7 +176,7 @@ export function parseMarkdown(md: string): ParsedDoc {
     }
     const comment = line.match(/^\s+[-*]\s+(.*\S)\s*$/);
     if (comment && task) {
-      const agent = comment[1].match(/^Claude:\s*(.*)$/);
+      const agent = comment[1].match(/^Claude(?: \(@[\w-]+\))?:\s*(.*)$/);
       task.comments.push(agent ? { author: 'agent', text: agent[1] } : { author: 'user', text: comment[1] });
     }
   }
@@ -159,12 +186,23 @@ export function parseMarkdown(md: string): ParsedDoc {
 const oneLine = (s: string) => s.replace(/\s*\n\s*/g, ' ').trim();
 
 /** El proyecto en Markdown: lo que lee el agente y lo que se exporta. */
-export function toMarkdown({ project, sections }: ProjectDetail, opts: { archived?: boolean; models?: boolean } = {}): string {
+export function toMarkdown(
+  { project, sections, members }: ProjectDetail,
+  opts: { archived?: boolean; models?: boolean; owner?: string } = {},
+): string {
   const out = [`# ${project.name}`];
+  const shared = !!members?.length;
   const info = [
     `id: ${project.id}`,
     project.kind === 'code' ? `proyecto de código${project.repo ? ` · repo: https://github.com/${project.repo}` : ''}` : 'proyecto personal (sin repo)',
   ];
+  if (shared) info.push(`compartido: ${[opts.owner, ...members!].filter(Boolean).map((l) => '@' + l).join(', ')}`);
+  // En un proyecto compartido, cada comentario dice de quién es.
+  const who = (c: Comment) => {
+    const login = c.login ?? opts.owner;
+    if (c.author === 'agent') return shared && login ? `Claude (@${login}): ` : 'Claude: ';
+    return shared && login ? `@${login}: ` : '';
+  };
   out.push('', info.join(' · '));
   if (project.description) out.push('', project.description.trim());
   for (const s of sections) {
@@ -175,7 +213,7 @@ export function toMarkdown({ project, sections }: ProjectDetail, opts: { archive
       const meta = META_KEYS.filter((k) => t[k] !== null).map((k) => `${k}=${t[k]}`);
       const model = opts.models && (t.status === 'todo' || t.status === 'doing') ? ` (modelo: ${modelFor(t.c)})` : '';
       out.push(`- [${TO_MARK[t.status]}] #${t.number} ${oneLine(t.text)}${meta.length ? ` <!-- ${meta.join(' ')} -->` : ''}${model}`);
-      for (const c of t.comments) out.push(`  - ${c.author === 'agent' ? 'Claude: ' : ''}${oneLine(c.text)}`);
+      for (const c of t.comments) out.push(`  - ${who(c)}${oneLine(c.text)}`);
     }
   }
   return out.join('\n') + '\n';

@@ -20,7 +20,8 @@ La UI está en español; el código, los identificadores y las rutas, en inglés
 ## Reglas
 
 - **Coste cero:** solo planes gratuitos (Cloudflare Workers, D1 y KV; GitHub).
-- **Un solo dueño:** solo entra `ALLOWED_LOGIN`, tanto en la web como en el conector.
+- **Un dueño y sus colaboradores:** `ALLOWED_LOGIN` es el dueño y lo ve todo. Puede compartir un proyecto con otras cuentas de GitHub (`project_members`). Esas cuentas solo entran, en la web y en el conector, a lo compartido con ellas, y no crean, editan ni borran proyectos o categorías ni los comparten. Todo acceso pasa por `Store` con su `Viewer`. Lo que no pueden ver responde «no existe» (404).
+- **Presencia:** la tabla `presence` no sube `meta.version`. La web solo avisa en proyectos compartidos.
 - **Prioridad y complejidad:** el agente fija `p` y `c` al crear una tarea (`add_task`); después solo las cambia el dueño desde la web. El conector nunca archiva.
 - **Contador de cambios:** toda escritura sube `meta.version` en el mismo lote (`Store`), para que la web recargue.
 - **Web sin `innerHTML`:** el DOM se construye con `el()`. La CSP (`web/public/_headers`) no permite scripts ni estilos en línea.

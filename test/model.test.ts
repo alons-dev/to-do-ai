@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { modelFor, parseMarkdown, slug, toMarkdown, type ProjectDetail } from '../src/shared/model';
-import { projectInput, taskPatch } from '../src/shared/schemas';
+import { modelFor, parseActor, parseMarkdown, slug, toMarkdown, type ProjectDetail } from '../src/shared/model';
+import { memberInput, projectInput, taskPatch } from '../src/shared/schemas';
 
 describe('parseMarkdown', () => {
   it('lee categorías, estados, niveles y comentarios (los de Claude son del agente)', () => {
@@ -74,6 +74,51 @@ describe('toMarkdown', () => {
       ['archived', null, null],
       ['idea', null, null],
     ]);
+  });
+});
+
+describe('proyectos compartidos', () => {
+  it('el Markdown dice con quién se comparte y de quién es cada comentario', () => {
+    const shared: ProjectDetail = {
+      project: { id: 'viaje', name: 'Viaje', kind: 'life', repo: null, description: null, position: 1, createdAt: 0, updatedAt: 0 },
+      members: ['ana'],
+      sections: [
+        {
+          id: 1,
+          name: 'Tareas',
+          position: 1,
+          tasks: [
+            {
+              id: 1, number: 1, sectionId: 1, text: 'Hotel', status: 'todo', p: null, c: null, rp: null, rc: null, createdBy: 'user', createdAt: 0, updatedAt: 0,
+              comments: [
+                { id: 1, author: 'user', login: null, text: 'Mío (antiguo)', createdAt: 0 },
+                { id: 2, author: 'user', login: 'ana', text: 'De Ana', createdAt: 0 },
+                { id: 3, author: 'agent', login: 'ana', text: 'Del Claude de Ana', createdAt: 0 },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const md = toMarkdown(shared, { owner: 'alons-dev' });
+    expect(md).toContain('compartido: @alons-dev, @ana');
+    expect(md).toContain('  - @alons-dev: Mío (antiguo)');
+    expect(md).toContain('  - @ana: De Ana');
+    expect(md).toContain('  - Claude (@ana): Del Claude de Ana');
+    expect(parseMarkdown(md).sections[0].tasks[0].comments[2]).toEqual({ author: 'agent', text: 'Del Claude de Ana' });
+  });
+
+  it('quién hizo el último cambio', () => {
+    expect(parseActor('ana/agent')).toEqual({ login: 'ana', agent: true });
+    expect(parseActor('ana')).toEqual({ login: 'ana', agent: false });
+    expect(parseActor(null)).toEqual({ login: null, agent: false });
+  });
+
+  it('acepta usuarios de GitHub con @ o como enlace', () => {
+    expect(memberInput.parse({ login: ' @Ana-B ' }).login).toBe('Ana-B');
+    expect(memberInput.parse({ login: 'https://github.com/ana/' }).login).toBe('ana');
+    expect(memberInput.safeParse({ login: 'a--b' }).success).toBe(false);
+    expect(memberInput.safeParse({ login: 'x'.repeat(40) }).success).toBe(false);
   });
 });
 
