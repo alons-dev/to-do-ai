@@ -183,6 +183,7 @@ async function refresh() {
 function showLogin() {
   for (const id of ['home', 'project', 'back', 'search-btn', 'connect-btn', 'logout-btn']) $(id).hidden = true;
   $('login').hidden = false;
+  document.body.classList.add('logged-out'); // la tarjeta de entrada ya lleva el nombre
   $('title').textContent = 'TODO-AI';
   $('subtitle').replaceChildren();
   setSaved('');
@@ -216,6 +217,7 @@ async function route() {
   try {
     await refresh();
     $('login').hidden = true;
+    document.body.classList.remove('logged-out');
     $('search-btn').hidden = !!id;
     $('connect-btn').hidden = false;
     $('logout-btn').hidden = false;
