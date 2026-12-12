@@ -148,7 +148,7 @@ function change(method: string, path: string, body?: unknown, after?: (result: a
       const result = await api(method, path, body);
       after?.(result);
       await refresh();
-      setSaved('Guardado');
+      setSaved(''); // sin «Guardado»: solo se avisa mientras guarda o si falla
     } catch (e) {
       handleError(e);
       await refresh().catch(() => {});
