@@ -167,7 +167,20 @@ li.task.draft .icon.del { visibility: visible; }
 .project-counts { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
 .project-counts span { display: inline-flex; align-items: center; gap: 6px; }
 .new-project { background: var(--card); border: 1px dashed var(--line); border-radius: 12px; }
-.login { margin-top: 48px; text-align: center; color: var(--muted); }
+/* Entrada: sencilla, centrada, con lo justo para saber qué es. */
+.login { max-width: 360px; margin: 9vh auto 0; padding: 32px 28px 26px; text-align: center; color: var(--muted);
+         background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 12px 32px rgba(0,0,0,.05); }
+.login-logo { display: block; margin: 0 auto 14px; border-radius: 13px; }
+.login-title { font-size: 22px; font-weight: 700; letter-spacing: -.01em; color: var(--text); margin: 0; }
+.login-tagline { margin: 4px 0 20px; font-size: 14px; }
+.login-points { text-align: left; display: grid; gap: 9px; margin: 0 0 24px; padding: 14px 16px; border-radius: 12px; background: var(--hover); font-size: 13px; }
+.login-points li { display: flex; align-items: center; gap: 10px; color: var(--text); }
+.github-btn { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 11px 16px; border-radius: 10px;
+              background: var(--text); color: var(--card); font-weight: 600; font-size: 14.5px; text-decoration: none; transition: opacity .15s; }
+.github-btn:hover { opacity: .88; }
+.github-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.login-note { margin: 14px 0 0; font-size: 12px; }
+body.logged-out header { display: none; }
 
 .header-right { display: flex; align-items: center; gap: 10px; }
 /* «Conectar Claude»: informativo, sin aspecto de botón que pida un clic. */
