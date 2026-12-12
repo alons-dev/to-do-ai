@@ -50,6 +50,7 @@ describe('toMarkdown', () => {
         tasks: [
           { id: 103, number: 3, sectionId: 1, text: '¿Cada cuánto riego?', status: 'todo', p: null, c: 0, rp: 2, rc: null, createdBy: 'user', createdAt: 0, updatedAt: 0, comments: [{ id: 1, author: 'agent', text: 'Cada 2 días\nen verano', createdAt: 0 }] },
           { id: 104, number: 4, sectionId: 1, text: 'Vieja', status: 'archived', p: null, c: null, rp: null, rc: null, createdBy: 'user', createdAt: 0, updatedAt: 0, comments: [] },
+          { id: 105, number: 5, sectionId: 1, text: 'Goteo con sensor', status: 'idea', p: 3, c: null, rp: null, rc: null, createdBy: 'user', createdAt: 0, updatedAt: 0, comments: [] },
         ],
       },
     ],
@@ -62,6 +63,7 @@ describe('toMarkdown', () => {
     expect(md).toContain('- [ ] #3 ¿Cada cuánto riego? <!-- c=0 rp=2 --> (modelo: Haiku 5.5)');
     expect(md).toContain('  - Claude: Cada 2 días en verano');
     expect(md).not.toContain('Vieja');
+    expect(md).toContain('- [?] #5 Goteo con sensor <!-- p=3 -->\n'); // idea: sin modelo, aún no se trabaja
     expect(toMarkdown(detail, { archived: true })).toContain('- [a] #4 Vieja');
   });
 
@@ -70,6 +72,7 @@ describe('toMarkdown', () => {
     expect(back.sections[0].tasks.map((t) => [t.status, t.c, t.rp])).toEqual([
       ['todo', 0, 2],
       ['archived', null, null],
+      ['idea', null, null],
     ]);
   });
 });
@@ -105,5 +108,6 @@ describe('validación', () => {
     expect(taskPatch.safeParse({ p: 3, c: null }).success).toBe(true);
     expect(taskPatch.safeParse({ p: 4 }).success).toBe(false);
     expect(taskPatch.safeParse({ status: 'blocked' }).success).toBe(false);
+    expect(taskPatch.safeParse({ status: 'idea' }).success).toBe(true);
   });
 });

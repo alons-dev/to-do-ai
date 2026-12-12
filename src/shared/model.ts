@@ -1,8 +1,10 @@
 // Modelo compartido por el servidor (API y conector MCP), la web y los scripts.
 
-export const STATUSES = ['todo', 'doing', 'done', 'archived'] as const;
+/** idea: aún no está lista; pasa a Pendiente cuando lo esté. */
+export const STATUSES = ['idea', 'todo', 'doing', 'done', 'archived'] as const;
 export type Status = (typeof STATUSES)[number];
 export const STATUS_LABEL: Record<Status, string> = {
+  idea: 'Idea',
   todo: 'Pendiente',
   doing: 'En progreso',
   done: 'Listo',
@@ -71,7 +73,7 @@ export interface ProjectDetail {
   sections: Section[];
 }
 
-export const emptyCounts = (): Counts => ({ todo: 0, doing: 0, done: 0, archived: 0 });
+export const emptyCounts = (): Counts => ({ idea: 0, todo: 0, doing: 0, done: 0, archived: 0 });
 
 /** Identificador legible a partir del nombre, sin repetir los que ya existen. */
 export function slug(name: string, taken: Iterable<string>): string {
@@ -90,11 +92,11 @@ export function slug(name: string, taken: Iterable<string>): string {
 }
 
 // ─── Markdown (importar listas antiguas y dar contexto al agente) ────────────
-// Tarea: `- [s] texto <!-- p=1 c=2 rp=1 rc=2 -->`; s: ' ' pendiente · '~' en progreso · 'x' listo · 'a' archivado.
+// Tarea: `- [s] texto <!-- p=1 c=2 rp=1 rc=2 -->`; s: '?' idea · ' ' pendiente · '~' en progreso · 'x' listo · 'a' archivado.
 // Comentarios: líneas sangradas `  - texto`; los que empiezan por `Claude:` son del agente.
 
-const FROM_MARK: Record<string, Status> = { ' ': 'todo', '': 'todo', '~': 'doing', x: 'done', a: 'archived', '-': 'archived' };
-const TO_MARK: Record<Status, string> = { todo: ' ', doing: '~', done: 'x', archived: 'a' };
+const FROM_MARK: Record<string, Status> = { '?': 'idea', ' ': 'todo', '': 'todo', '~': 'doing', x: 'done', a: 'archived', '-': 'archived' };
+const TO_MARK: Record<Status, string> = { idea: '?', todo: ' ', doing: '~', done: 'x', archived: 'a' };
 const META_KEYS = ['p', 'c', 'rp', 'rc'] as const;
 const asLevel = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 3 ? (v as number) : null);
 
