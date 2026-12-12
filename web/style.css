@@ -159,6 +159,12 @@ li.task.draft .icon.del { visibility: visible; }
 .login { margin-top: 48px; text-align: center; color: var(--muted); }
 
 .header-right { display: flex; align-items: center; gap: 10px; }
+/* «Conectar Claude»: informativo, sin aspecto de botón que pida un clic. */
+.info-btn { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; padding: 2px 4px; color: var(--muted);
+            font: inherit; font-size: 12px; cursor: pointer; border-radius: 6px; }
+.info-btn:hover { color: var(--text); }
+.info-i { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%;
+          border: 1px solid currentColor; font: italic 600 9.5px/1 Georgia, "Times New Roman", serif; flex: none; }
 .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 16px; }
 .dialog { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; max-width: 440px; width: 100%; max-height: 90vh; overflow: auto; }
 .dialog h2 { font-size: 16px; margin: 0 0 6px; }
