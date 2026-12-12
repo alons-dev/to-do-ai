@@ -21,6 +21,7 @@
     </div>
     <div class="header-right">
       <span class="saved" id="saved"></span>
+      <button class="icon search-btn" id="search-btn" hidden title="Buscar proyectos" aria-label="Buscar proyectos" aria-expanded="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
       <button class="info-btn" id="connect-btn" hidden title="Cómo conectar Claude"><span class="info-i" aria-hidden="true">i</span><span class="wide">Conectar Claude</span></button>
       <button class="icon" id="logout-btn" hidden title="Cerrar sesión">Salir</button>
     </div>
@@ -32,6 +33,11 @@
     </div>
   </div>
   <div id="home" hidden>
+    <div class="search" id="search" hidden>
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input id="search-input" type="search" placeholder="Buscar proyecto…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Buscar proyecto">
+      <button class="icon" id="search-close" type="button" title="Cerrar búsqueda">✕</button>
+    </div>
     <div class="projects" id="projects"></div>
   </div>
   <div id="project" hidden>

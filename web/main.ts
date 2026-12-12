@@ -181,7 +181,7 @@ async function refresh() {
 }
 
 function showLogin() {
-  for (const id of ['home', 'project', 'back', 'connect-btn', 'logout-btn']) $(id).hidden = true;
+  for (const id of ['home', 'project', 'back', 'search-btn', 'connect-btn', 'logout-btn']) $(id).hidden = true;
   $('login').hidden = false;
   $('title').textContent = 'TODO-AI';
   $('subtitle').replaceChildren();
@@ -216,6 +216,7 @@ async function route() {
   try {
     await refresh();
     $('login').hidden = true;
+    $('search-btn').hidden = !!id;
     $('connect-btn').hidden = false;
     $('logout-btn').hidden = false;
   } catch (e) {
@@ -620,6 +621,56 @@ const progressBar = (counts: Counts) => {
 
 const KIND_LABEL: Record<ProjectKind, string> = { code: 'Código', life: 'Personal' };
 
+// ── Portada: buscar proyectos ──
+// La lupa abre un campo que filtra al escribir (nombre, id, repo y contexto), sin tildes ni mayúsculas.
+let query = '';
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const searchMatches = (p: ProjectSummary) => {
+  const q = fold(query.trim());
+  return !q || [p.name, p.id, p.repo ?? '', p.description ?? ''].some((f) => fold(f).includes(q));
+};
+/** El nombre con lo buscado resaltado (las letras se cuentan sobre el texto sin tildes, que mide lo mismo). */
+function highlight(name: string): Child[] {
+  const q = fold(query.trim());
+  const at = q ? fold(name).indexOf(q) : -1;
+  if (at < 0 || fold(name).length !== name.length) return [name];
+  return [name.slice(0, at), el('mark', {}, name.slice(at, at + q.length)), name.slice(at + q.length)];
+}
+
+function openSearch() {
+  $('search').hidden = false;
+  $('search-btn').setAttribute('aria-expanded', 'true');
+  $<HTMLInputElement>('search-input').focus();
+}
+function closeSearch() {
+  query = '';
+  $<HTMLInputElement>('search-input').value = '';
+  $('search').hidden = true;
+  $('search-btn').setAttribute('aria-expanded', 'false');
+  if (!projectId) renderHome();
+}
+$('search-btn').addEventListener('click', () => ($('search').hidden ? openSearch() : closeSearch()));
+$('search-close').addEventListener('click', closeSearch);
+$('search-input').addEventListener('input', (e) => {
+  query = (e.target as HTMLInputElement).value;
+  renderHome();
+});
+$('search-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeSearch();
+  // Intro abre el primer proyecto que coincide.
+  if (e.key === 'Enter' && !e.isComposing) {
+    const first = projects.find(searchMatches);
+    if (first && query.trim()) location.hash = '#/p/' + first.id;
+  }
+});
+// «/» abre la búsqueda desde la portada.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== '/' || projectId || !$('login').hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+  if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
+  e.preventDefault();
+  openSearch();
+});
+
 // ── Portada: proyectos ──
 function renderHome() {
   const newInput = el('input', { class: 'add', placeholder: 'Nuevo proyecto…' });
@@ -631,15 +682,18 @@ function renderHome() {
     change('POST', '/projects', { name, kind: kind.value }, (r: { id: string }) => (location.hash = '#/p/' + r.id));
   };
   newInput.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && create());
+  const searching = !!query.trim();
+  const found = projects.filter(searchMatches);
   $('projects').replaceChildren(
-    ...projects.map((p) =>
+    ...(searching && !found.length ? [el('div', { class: 'empty' }, `Ningún proyecto coincide con «${query.trim()}».`)] : []),
+    ...found.map((p) =>
       el(
         'div',
         { class: 'project', role: 'link', tabindex: '0', onclick: () => (location.hash = '#/p/' + p.id), onkeydown: (e: KeyboardEvent) => e.key === 'Enter' && (location.hash = '#/p/' + p.id) },
         el(
           'div',
           { class: 'project-head' },
-          el('h2', {}, p.name),
+          el('h2', {}, highlight(p.name)),
           el('span', { class: 'kind' }, p.repo ?? KIND_LABEL[p.kind]),
           el('button', { class: 'icon', title: 'Editar proyecto', onclick: (e: Event) => (e.stopPropagation(), projectDialog(p)) }, '✎'),
           deleteButton(`Eliminar el proyecto y sus ${p.counts.todo + p.counts.doing + p.counts.done + p.counts.archived} tareas`, () => change('DELETE', '/projects/' + p.id)),
@@ -648,7 +702,7 @@ function renderHome() {
         el('div', { class: 'project-counts' }, STATUSES.map((s) => el('span', {}, dot(s), STATUS_LABEL[s] + ' ' + p.counts[s]))),
       ),
     ),
-    el('div', { class: 'new-project' }, el('div', { class: 'add-row' }, addButton(newInput, create, 'Crear proyecto'), newInput, kind)),
+    ...(searching ? [] : [el('div', { class: 'new-project' }, el('div', { class: 'add-row' }, addButton(newInput, create, 'Crear proyecto'), newInput, kind))]),
   );
 }
 
