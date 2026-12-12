@@ -12,6 +12,7 @@ export const INSTRUCTIONS = `TODO-AI is the owner's task board: one list per pro
 
 How to work with it:
 - When the owner asks about a project, call get_project first (list_projects if unsure of the name). Tasks are numbered per project (#1, #2…): tools take the project and the task number.
+- Statuses: idea → todo → doing → done → archived. An "idea" is not ready yet: don't work on it unless the owner asks; the owner moves it to "todo" when it is ready. When the owner shares an idea rather than a task, add it with status "idea".
 - When you start a task, set it to "doing". When you finish it, set it to "done" and add_comment with what you did: for code, the branch, PR link and checks you ran; for questions, the answer itself.
 - Never archive tasks: the owner reviews "done" tasks and archives them.
 - If you need something from the owner, ask in a comment and leave the task in "todo".
@@ -126,20 +127,21 @@ export function buildServer(store: Store) {
     'add_task',
     {
       title: 'Añadir tarea',
-      description: 'Add a task to a project with its priority p and complexity c (0–3). The section is created if it does not exist (default: the first section).',
+      description: 'Add a task to a project with its priority p and complexity c (0–3). The section is created if it does not exist (default: the first section). Use status "idea" for ideas that are not ready yet (default: todo).',
       inputSchema: {
         project: z.string().describe('Project id or name'),
         text: z.string().trim().min(1).max(2000),
         section: z.string().trim().min(1).max(80).optional(),
+        status: z.enum(['idea', 'todo']).optional(),
         p: level.describe('Priority: 0 urgent … 3 low'),
         c: level.describe('Complexity: 0 very simple … 3 very complex'),
       },
     },
-    safe(async ({ project, text, section, p, c }) => {
+    safe(async ({ project, text, section, status, p, c }) => {
       const projectId = await store.resolveProject(project);
       const sectionId = section ? await store.sectionByName(projectId, section) : await store.firstSection(projectId);
-      const { number } = await store.addTask(sectionId, { text, p, c, createdBy: 'agent' });
-      return ok(`Added task #${number}.`);
+      const { number } = await store.addTask(sectionId, { text, status, p, c, createdBy: 'agent' });
+      return ok(`Added ${status === 'idea' ? 'idea' : 'task'} #${number}.`);
     }),
   );
 
@@ -147,11 +149,11 @@ export function buildServer(store: Store) {
     'update_task',
     {
       title: 'Actualizar tarea',
-      description: 'Change a task: status (todo, doing, done — never archived), text or section. Priority p and complexity c belong to the owner once the task exists.',
+      description: 'Change a task: status (idea, todo, doing, done — never archived), text or section. Priority p and complexity c belong to the owner once the task exists.',
       inputSchema: {
         project: projectRef,
         task: taskRef,
-        status: z.enum(['todo', 'doing', 'done']).optional(),
+        status: z.enum(['idea', 'todo', 'doing', 'done']).optional(),
         text: z.string().trim().min(1).max(2000).optional(),
         section: z.string().trim().min(1).max(80).optional().describe('Move to this section (created if missing)'),
       },

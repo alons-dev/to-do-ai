@@ -216,6 +216,20 @@ assert.equal((await move('Tercera', { sectionId: 999999 })).status, 404);
 assert.equal((await move('Tercera', { sectionId, anchor: { id: 999999, place: 'after' } })).status, 404);
 assert.equal((await move('Tercera', { sectionId, anchor: { id: 1, place: 'encima' } })).status, 400);
 
+step('ideas: el agente las apunta, no las trabaja y pasan a pendientes');
+assert.match(init.instructions, /"idea" is not ready yet/);
+const idea = (await call('add_task', { project: pid, text: 'Idea del agente', status: 'idea', p: 3, c: 0 })).text;
+const ideaNumber = Number(idea.match(/#(\d+)/)[1]);
+assert.match(idea, /Added idea/);
+assert.ok((await call('get_project', { project: pid })).text.includes(`- [?] #${ideaNumber} Idea del agente <!-- p=3 c=0 -->\n`), 'sin modelo: aún no se trabaja');
+L = await layout();
+const ideaId = L['Idea del agente'].id;
+const webIdea = (await api('POST', `/sections/${sectionId}/tasks`, { text: 'Idea mía', status: 'idea' })).data;
+assert.equal((await api('PATCH', '/tasks/' + ideaId, { status: 'todo' })).status, 200);
+const ideas = (await api('GET', '/projects')).data.find((p) => p.id === pid).counts;
+assert.deepEqual([ideas.idea, ideas.todo], [1, 3]);
+assert.equal((await api('DELETE', '/tasks/' + webIdea.id)).status, 200);
+
 step('token caducado o falso: 401');
 assert.equal((await fetch(BASE + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer nope' } })).status, 401);
 

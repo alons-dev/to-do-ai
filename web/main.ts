@@ -474,6 +474,7 @@ function taskItem(task: Task) {
       task.createdBy === 'agent' ? el('span', { class: 'tag agent', title: 'La creó el agente' }, 'IA') : null,
       task.status === 'doing' ? el('span', { class: 'tag' }, 'En progreso') : null,
       task.status === 'done' ? el('button', { class: 'icon archive', title: 'Revisada: pasar a archivadas', onclick: () => patchTask(task, { status: 'archived' }) }, 'Archivar') : null,
+      task.status === 'idea' ? el('button', { class: 'icon archive', title: 'La idea está lista: pasar a pendientes', onclick: () => patchTask(task, { status: 'todo' }) }, '→ Pendiente') : null,
       el('button', { class: 'icon', title: 'Detalles y comentarios', onclick: toggle }, n ? '💬 ' + n : '💬'),
       deleteButton('Eliminar tarea', () => change('DELETE', '/tasks/' + task.id)),
     ),
@@ -602,7 +603,7 @@ function addTaskRow(section: Section, status: Status) {
     'button',
     { class: 'add-row add-trigger', type: 'button', onclick: () => openDraft(section.id) },
     el('span', { class: 'add-btn' }, '+'),
-    status === 'todo' ? 'Añadir tarea…' : `Añadir tarea (${STATUS_LABEL[status].toLowerCase()})…`,
+    status === 'todo' ? 'Añadir tarea…' : status === 'idea' ? 'Añadir idea…' : `Añadir tarea (${STATUS_LABEL[status].toLowerCase()})…`,
   );
 }
 
@@ -615,6 +616,7 @@ function addButton(input: HTMLInputElement, create: () => void, title: string) {
 
 
 const progressBar = (counts: Counts) => {
+  // Las ideas aún no son trabajo: no cuentan en el progreso.
   const total = counts.todo + counts.doing + counts.done + counts.archived || 1;
   return (['archived', 'done', 'doing'] as Status[]).map((s) =>
     el('span', { style: `width:${(100 * counts[s]) / total}%;background:var(--${s === 'archived' ? 'done' : s})`, title: STATUS_LABEL[s] + ': ' + counts[s] }),
@@ -698,7 +700,7 @@ function renderHome() {
           el('h2', {}, highlight(p.name)),
           el('span', { class: 'kind' }, p.repo ?? KIND_LABEL[p.kind]),
           el('button', { class: 'icon', title: 'Editar proyecto', onclick: (e: Event) => (e.stopPropagation(), projectDialog(p)) }, '✎'),
-          deleteButton(`Eliminar el proyecto y sus ${p.counts.todo + p.counts.doing + p.counts.done + p.counts.archived} tareas`, () => change('DELETE', '/projects/' + p.id)),
+          deleteButton(`Eliminar el proyecto y sus ${STATUSES.reduce((n, s) => n + p.counts[s], 0)} tareas`, () => change('DELETE', '/projects/' + p.id)),
         ),
         el('div', { class: 'bar' }, progressBar(p.counts)),
         el('div', { class: 'project-counts' }, STATUSES.map((s) => el('span', {}, dot(s), STATUS_LABEL[s] + ' ' + p.counts[s]))),
@@ -750,13 +752,14 @@ function render() {
   const visible = d.sections.filter((s) => !narrowed || shown(s).length);
   const sectionsBox = $('sections');
   sectionsBox.replaceChildren(
-    ...(narrowed && !visible.length ? [el('div', { class: 'empty' }, activeFilters() ? 'Ninguna tarea con estos filtros.' : 'Nada con este estado.')] : []),
+    ...(narrowed && !visible.length ? [el('div', { class: 'empty' }, activeFilters() ? 'Ninguna tarea con estos filtros.' : filter === 'idea' ? 'Sin ideas todavía.' : 'Nada con este estado.')] : []),
     ...visible.map((section) => {
       const tasks = shown(section);
       const doneCount = section.tasks.filter((t) => t.status === 'done').length;
+      const ideaCount = section.tasks.filter((t) => t.status === 'idea').length;
       const count =
         filter === null
-          ? tasks.length + ' abiertas' + (doneCount ? ' · ' + doneCount + ' por revisar' : '')
+          ? tasks.length + ' abiertas' + (doneCount ? ' · ' + doneCount + ' por revisar' : '') + (ideaCount ? ' · ' + ideaCount + (ideaCount === 1 ? ' idea' : ' ideas') : '')
           : tasks.length + (tasks.length === 1 ? ' tarea' : ' tareas');
       const isFolded = folded.has(section.id);
       const toggle = () => {
