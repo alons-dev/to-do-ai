@@ -23,7 +23,9 @@ import {
   type Comment,
   type Counts,
   type Effort,
+  type ComplexityKey,
   type Member,
+  type ModelChoice,
   type ModelMap,
   type Role,
   type Presence,
@@ -1198,56 +1200,106 @@ async function shareDialog(id: string, name: string) {
   await load().catch((e) => (error.textContent = e.message));
 }
 
-/** Ajustes del dueño: qué modelo de Claude (y con qué esfuerzo) resuelve cada complejidad. */
+/**
+ * Ajustes del dueño: qué modelo de Claude (y con qué esfuerzo) resuelve cada complejidad.
+ * Una tarjeta por complejidad con lo elegido; al abrirla, primero el modelo y, ya elegido, su esfuerzo a la derecha.
+ * Cada elección se guarda al momento.
+ */
 function settingsDialog() {
   if (!me) return;
   const choices = structuredClone(me.models);
+  let open: ComplexityKey | null = null;
+  let picked: string | null = null; // modelo elegido en la tarjeta abierta, a falta del esfuerzo
+  let older = false; // mostrar también los modelos anteriores
   const error = el('p', { class: 'error' });
-  const rows = COMPLEXITY_KEYS.map((k) => {
-    const c = k === 'none' ? null : Number(k);
-    const modelSelect = el(
-      'select',
-      { class: 'model-select', 'aria-label': 'Modelo' },
-      el('optgroup', { label: 'Actuales' }, CLAUDE_MODELS.filter((m) => m.current).map((m) => el('option', { value: m.id, selected: m.id === choices[k].model }, m.name))),
-      el('optgroup', { label: 'Anteriores' }, CLAUDE_MODELS.filter((m) => !m.current).map((m) => el('option', { value: m.id, selected: m.id === choices[k].model }, m.name))),
-    );
-    const effortSelect = el('select', { class: 'effort-select', 'aria-label': 'Esfuerzo' });
-    const paintEfforts = () => {
-      const def = CLAUDE_MODELS.find((m) => m.id === choices[k].model)?.defaultEffort;
-      effortSelect.replaceChildren(
-        el('option', { value: '', selected: !choices[k].effort }, 'Esfuerzo por defecto' + (def ? ` (${EFFORT_LABEL[def]})` : '')),
-        ...EFFORTS.map((e) => el('option', { value: e, selected: e === choices[k].effort }, 'Esfuerzo ' + EFFORT_LABEL[e])),
-      );
-    };
-    paintEfforts();
-    modelSelect.addEventListener('change', () => {
-      choices[k].model = modelSelect.value;
-      paintEfforts();
-    });
-    effortSelect.addEventListener('change', () => (choices[k].effort = (effortSelect.value || null) as Effort | null));
-    return el(
-      'div',
-      { class: 'model-row' },
-      el('span', { class: 'model-level' }, c === null ? 'Sin complejidad' : 'C' + c + ' · ' + COMPLEXITY[c]),
-      el('div', { class: 'model-pick' }, modelSelect, effortSelect),
-    );
-  });
-  const save = async () => {
+  const list = el('div', { class: 'models' });
+  const name = (id: string) => CLAUDE_MODELS.find((m) => m.id === id)?.name ?? id;
+  const effortName = (e: Effort | null, id: string) => {
+    if (e) return EFFORT_LABEL[e];
+    const def = CLAUDE_MODELS.find((m) => m.id === id)?.defaultEffort;
+    return def ? `por defecto (${EFFORT_LABEL[def]})` : 'por defecto';
+  };
+  const save = async (k: ComplexityKey, choice: ModelChoice) => {
+    const before = choices[k];
+    choices[k] = choice;
+    open = picked = null;
+    paint();
     error.textContent = '';
     try {
       me!.models = await api<ModelMap>('PUT', '/settings/models', choices);
-      close();
       refresh().catch(handleError);
     } catch (e) {
+      choices[k] = before;
+      paint();
       error.textContent = e instanceof Error ? e.message : 'No se pudo guardar';
     }
   };
+  const option = (label: string, on: boolean, run: () => void, cls = '') => el('button', { class: 'pick' + (on ? ' on' : '') + cls, type: 'button', onclick: run }, label);
+  const paint = () =>
+    list.replaceChildren(
+      ...COMPLEXITY_KEYS.map((k) => {
+        const c = k === 'none' ? null : Number(k);
+        const current = choices[k];
+        const isOpen = open === k;
+        const head = el(
+          'button',
+          {
+            class: 'model-card-head',
+            type: 'button',
+            'aria-expanded': String(isOpen),
+            onclick: () => {
+              open = isOpen ? null : k;
+              picked = null;
+              older = !!open && !CLAUDE_MODELS.find((m) => m.id === current.model)?.current;
+              paint();
+            },
+          },
+          el('span', { class: 'model-level' }, c === null ? 'Sin C' : 'C' + c),
+          el('span', { class: 'model-name' }, name(current.model), el('small', {}, ' · ' + effortName(current.effort, current.model))),
+          el('span', { class: 'chev' }, '▾'),
+        );
+        if (!isOpen) return el('div', { class: 'model-card' }, head);
+        const model = picked ?? current.model;
+        const models = CLAUDE_MODELS.filter((m) => m.current || older);
+        return el(
+          'div',
+          { class: 'model-card open' },
+          head,
+          el(
+            'div',
+            { class: 'model-body' },
+            el(
+              'div',
+              { class: 'pick-col' },
+              models.map((m) => option(m.name, m.id === model, () => ((picked = m.id), paint()))),
+              older ? null : option('Más modelos…', false, () => ((older = true), paint()), ' more'),
+            ),
+            // El esfuerzo aparece a la derecha al elegir el modelo (también si es el mismo que ya tenía).
+            picked
+              ? el(
+                  'div',
+                  { class: 'pick-col efforts' },
+                  el('span', { class: 'pick-title' }, 'Esfuerzo'),
+                  [null, ...EFFORTS].map((e) =>
+                    option(
+                      e ? EFFORT_LABEL[e] : effortName(null, model),
+                      picked === current.model && e === current.effort,
+                      () => save(k, { model, effort: e }),
+                    ),
+                  ),
+                )
+              : null,
+          ),
+        );
+      }),
+    );
+  paint();
   const close = dialog(
     el('h2', {}, 'Modelos por complejidad'),
-    el('p', {}, 'Con qué modelo de Claude, y con qué esfuerzo, hace el agente cada tarea según su complejidad. Se lo dice el conector en cada proyecto.'),
-    el('div', { class: 'models' }, rows),
+    el('p', {}, 'Con qué modelo y esfuerzo hace el agente cada tarea, según su complejidad.'),
+    list,
     error,
-    el('div', { class: 'buttons' }, el('button', { class: 'chip', onclick: () => close() }, 'Cancelar'), el('button', { class: 'chip primary', onclick: save }, 'Guardar')),
+    el('div', { class: 'buttons' }, el('button', { class: 'chip', onclick: () => close() }, 'Cerrar')),
   );
 }
 $('settings-btn').addEventListener('click', settingsDialog);

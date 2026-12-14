@@ -270,12 +270,26 @@ li.task.live > .row { animation: live-flash var(--live-ms, 6s) ease-out forwards
 
 /* ── Ajustes: modelos por complejidad ── */
 .settings-btn { display: inline-flex; align-items: center; padding: 4px 6px; }
-.models { display: grid; gap: 10px; margin: 14px 0 6px; }
-.model-row { display: grid; gap: 5px; }
-.model-level { font-size: 12.5px; font-weight: 600; }
-.model-pick { display: grid; grid-template-columns: 1fr 1.3fr; gap: 8px; }
-.dialog .model-pick select { width: 100%; min-width: 0; font: inherit; font-size: 13.5px; padding: 7px 8px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
-@media (max-width: 560px) { .model-pick { grid-template-columns: 1fr; } }
+.models { display: grid; gap: 6px; margin: 12px 0 4px; }
+.model-card { border: 1px solid var(--line); border-radius: 11px; background: var(--card); overflow: hidden; }
+.model-card.open { border-color: var(--accent); }
+.model-card-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; border: 0; background: none; font: inherit; color: var(--text); cursor: pointer; text-align: left; }
+.model-card-head:hover { background: var(--hover); }
+.model-level { flex: none; min-width: 38px; font: 600 11px/1 ui-monospace, SFMono-Regular, Consolas, monospace; padding: 4px 6px; border-radius: 5px; background: var(--text); color: var(--card); text-align: center; }
+.model-name { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.model-name small { font-weight: 400; color: var(--muted); font-size: 12.5px; }
+.model-card .chev { color: var(--muted); transition: transform .15s; }
+.model-card.open .chev { transform: rotate(180deg); }
+.model-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 4px 10px 10px; }
+.pick-col { display: grid; gap: 4px; align-content: start; }
+.pick-col.efforts { border-left: 1px solid var(--line); padding-left: 10px; }
+.pick-col.efforts { animation: slide-in .18s ease-out; }
+@keyframes slide-in { from { opacity: 0; transform: translateX(-6px); } }
+.pick-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 2px 8px; }
+.pick { border: 1px solid transparent; background: none; border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; color: var(--text); text-align: left; cursor: pointer; }
+.pick:hover { background: var(--hover); }
+.pick.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); font-weight: 600; }
+.pick.more { color: var(--muted); font-size: 12.5px; }
 .dialog .role-select { width: auto; flex: none; padding: 4px 6px; background: var(--card); }
 /* Los botones de arriba a la derecha no bajan de línea aunque el subtítulo sea largo: es el subtítulo el que se parte. */
 header { flex-wrap: nowrap; }
