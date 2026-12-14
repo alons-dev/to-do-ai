@@ -148,7 +148,7 @@ function change(method: string, path: string, body?: unknown, after?: (result: a
       const result = await api(method, path, body);
       after?.(result);
       await refresh();
-      setSaved('Guardado');
+      setSaved(''); // sin «Guardado»: solo se avisa mientras guarda o si falla
     } catch (e) {
       handleError(e);
       await refresh().catch(() => {});
@@ -181,8 +181,9 @@ async function refresh() {
 }
 
 function showLogin() {
-  for (const id of ['home', 'project', 'back', 'connect-btn', 'logout-btn']) $(id).hidden = true;
+  for (const id of ['home', 'project', 'back', 'search-btn', 'connect-btn', 'logout-btn']) $(id).hidden = true;
   $('login').hidden = false;
+  document.body.classList.add('logged-out'); // la tarjeta de entrada ya lleva el nombre
   $('title').textContent = 'TODO-AI';
   $('subtitle').replaceChildren();
   setSaved('');
@@ -216,6 +217,8 @@ async function route() {
   try {
     await refresh();
     $('login').hidden = true;
+    document.body.classList.remove('logged-out');
+    $('search-btn').hidden = !!id;
     $('connect-btn').hidden = false;
     $('logout-btn').hidden = false;
   } catch (e) {
@@ -268,6 +271,51 @@ function inlineEdit(target: HTMLElement, value: string, onDone: (v: string) => v
   target.replaceWith(input);
   input.focus();
   input.select();
+}
+
+/**
+ * Texto de una tarea que se edita igual que se ve: el # delante, las líneas partidas en el mismo sitio
+ * y los saltos de línea que tenga. Crece con el texto (por si el navegador no admite `field-sizing`).
+ */
+function taskTextarea(number: number, value: string, cls: string, placeholder?: string) {
+  const id = el('span', { class: 'task-id' }, '#' + number);
+  const input = el('textarea', { class: 'edit task-input ' + cls, rows: 1, placeholder, enterkeyhint: coarse() ? 'enter' : 'done' });
+  input.value = value;
+  const grow = () => {
+    if (id.offsetWidth) input.style.textIndent = id.offsetWidth + 4 + 'px';
+    input.style.height = 'auto';
+    input.style.height = input.scrollHeight + 'px';
+  };
+  input.addEventListener('input', grow);
+  requestAnimationFrame(grow); // cuando ya está en la página y tiene ancho
+  return { box: el('div', { class: 'text task-edit' }, id, input), input, grow };
+}
+
+/** Pantalla táctil sin teclado físico: Intro escribe un salto de línea y se guarda al salir. */
+const coarse = () => matchMedia('(hover: none) and (pointer: coarse)').matches;
+/** Intro guarda; Mayús+Intro (o Intro en el móvil) parte la línea. */
+const isSubmit = (e: KeyboardEvent) => e.key === 'Enter' && !e.shiftKey && !e.isComposing && !coarse();
+
+function editTask(target: HTMLElement, task: Task) {
+  const { box, input } = taskTextarea(task.number, task.text, '');
+  let done = false;
+  const finish = (ok: boolean) => {
+    if (done) return;
+    done = true;
+    const v = input.value.trim();
+    if (ok && v && v !== task.text) patchTask(task, { text: v });
+    else render();
+  };
+  input.addEventListener('keydown', (e) => {
+    if (isSubmit(e)) e.preventDefault(), finish(true);
+    if (e.key === 'Escape') finish(false);
+  });
+  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('click', (e) => e.stopPropagation());
+  target.replaceWith(box);
+  input.focus();
+  // El cursor al final, sin seleccionar todo (así no se borra el texto de un toque en el móvil).
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 
 // ── Menús ──
@@ -407,7 +455,7 @@ function taskItem(task: Task) {
   const textNode = el('div', { class: 'text', title: 'Clic para editar' }, el('span', { class: 'task-id' }, '#' + task.number), rich(task.text));
   textNode.addEventListener('click', (e) => {
     if ((e.target as HTMLElement).tagName === 'A') return;
-    inlineEdit(textNode, task.text, (v) => patchTask(task, { text: v }));
+    editTask(textNode, task);
   });
   const n = task.comments.length;
   const toggle = () => {
@@ -426,6 +474,7 @@ function taskItem(task: Task) {
       task.createdBy === 'agent' ? el('span', { class: 'tag agent', title: 'La creó el agente' }, 'IA') : null,
       task.status === 'doing' ? el('span', { class: 'tag' }, 'En progreso') : null,
       task.status === 'done' ? el('button', { class: 'icon archive', title: 'Revisada: pasar a archivadas', onclick: () => patchTask(task, { status: 'archived' }) }, 'Archivar') : null,
+      task.status === 'idea' ? el('button', { class: 'icon archive', title: 'La idea está lista: pasar a pendientes', onclick: () => patchTask(task, { status: 'todo' }) }, '→ Pendiente') : null,
       el('button', { class: 'icon', title: 'Detalles y comentarios', onclick: toggle }, n ? '💬 ' + n : '💬'),
       deleteButton('Eliminar tarea', () => change('DELETE', '/tasks/' + task.id)),
     ),
@@ -494,36 +543,25 @@ function discardDraft() {
 }
 
 function draftItem(d: Draft) {
-  // Textarea que crece y parte las líneas igual que el texto de la tarea ya creada.
-  const input = el('textarea', { class: 'edit draft-input', rows: 1, placeholder: 'Escribe la tarea…' });
-  input.value = d.text;
+  // Mismo texto que la tarea ya creada: el # que recibirá (el menor libre) delante y las líneas partidas igual.
+  const taken = new Set(detail?.sections.flatMap((s) => s.tasks.map((t) => t.number)));
+  let next = 1;
+  while (taken.has(next)) next++;
+  const { box, input } = taskTextarea(next, d.text, 'draft-input', 'Escribe la tarea…');
+  box.classList.add('draft-text');
   const plus = el('button', { class: 'add-btn' + (d.text.trim() ? ' ready' : ''), type: 'button', title: 'Crear tarea', onclick: createDraft }, '+');
   // Que pulsar el «+» no quite el foco al texto (si no, contaría como salir).
   plus.addEventListener('pointerdown', (e) => e.preventDefault());
   const cancel = el('button', { class: 'icon del', type: 'button', title: 'Descartar', onclick: discardDraft }, '✕');
   cancel.addEventListener('pointerdown', (e) => e.preventDefault());
   input.addEventListener('input', () => {
-    // Una tarea es una sola línea: los saltos (al pegar) pasan a espacios.
-    if (input.value.includes('\n')) input.value = input.value.replace(/\s*\n\s*/g, ' ');
     d.text = input.value;
     plus.classList.toggle('ready', !!d.text.trim());
-    grow();
   });
-  // Por si el navegador no admite `field-sizing: content`.
-  const grow = () => {
-    if (id.offsetWidth) input.style.textIndent = id.offsetWidth + 4 + 'px';
-    input.style.height = 'auto';
-    input.style.height = input.scrollHeight + 'px';
-  };
-  // El # que recibirá (el menor libre) va delante, y el texto arranca tras él como en la tarea creada.
-  const taken = new Set(detail?.sections.flatMap((s) => s.tasks.map((t) => t.number)));
-  let next = 1;
-  while (taken.has(next)) next++;
-  const id = el('span', { class: 'task-id' }, '#' + next);
-  requestAnimationFrame(grow); // cuando ya está en la página y tiene ancho
   input.addEventListener('keydown', (e) => {
     if (e.isComposing) return;
-    if (e.key === 'Enter') e.preventDefault(), createDraft();
+    // En el móvil, Intro también crea (alta rápida); Mayús+Intro parte la línea.
+    if (e.key === 'Enter' && !e.shiftKey) e.preventDefault(), createDraft();
     else if (e.key === 'Escape') discardDraft();
   });
   // Al salir: si hay texto se crea; si no, se descarta. Elegir P o C no cuenta como salir.
@@ -548,7 +586,7 @@ function draftItem(d: Draft) {
       { class: 'row' },
       plus,
       el('div', { class: 'levels' }, levelBadge(d, 'p', set('p')), levelBadge(d, 'c', set('c'))),
-      el('div', { class: 'text draft-text' }, id, input),
+      box,
       el(
         'div',
         { class: 'actions' },
@@ -565,7 +603,7 @@ function addTaskRow(section: Section, status: Status) {
     'button',
     { class: 'add-row add-trigger', type: 'button', onclick: () => openDraft(section.id) },
     el('span', { class: 'add-btn' }, '+'),
-    status === 'todo' ? 'Añadir tarea…' : `Añadir tarea (${STATUS_LABEL[status].toLowerCase()})…`,
+    status === 'todo' ? 'Añadir tarea…' : status === 'idea' ? 'Añadir idea…' : `Añadir tarea (${STATUS_LABEL[status].toLowerCase()})…`,
   );
 }
 
@@ -578,6 +616,7 @@ function addButton(input: HTMLInputElement, create: () => void, title: string) {
 
 
 const progressBar = (counts: Counts) => {
+  // Las ideas aún no son trabajo: no cuentan en el progreso.
   const total = counts.todo + counts.doing + counts.done + counts.archived || 1;
   return (['archived', 'done', 'doing'] as Status[]).map((s) =>
     el('span', { style: `width:${(100 * counts[s]) / total}%;background:var(--${s === 'archived' ? 'done' : s})`, title: STATUS_LABEL[s] + ': ' + counts[s] }),
@@ -585,6 +624,56 @@ const progressBar = (counts: Counts) => {
 };
 
 const KIND_LABEL: Record<ProjectKind, string> = { code: 'Código', life: 'Personal' };
+
+// ── Portada: buscar proyectos ──
+// La lupa abre un campo que filtra al escribir (nombre, id, repo y contexto), sin tildes ni mayúsculas.
+let query = '';
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const searchMatches = (p: ProjectSummary) => {
+  const q = fold(query.trim());
+  return !q || [p.name, p.id, p.repo ?? '', p.description ?? ''].some((f) => fold(f).includes(q));
+};
+/** El nombre con lo buscado resaltado (las letras se cuentan sobre el texto sin tildes, que mide lo mismo). */
+function highlight(name: string): Child[] {
+  const q = fold(query.trim());
+  const at = q ? fold(name).indexOf(q) : -1;
+  if (at < 0 || fold(name).length !== name.length) return [name];
+  return [name.slice(0, at), el('mark', {}, name.slice(at, at + q.length)), name.slice(at + q.length)];
+}
+
+function openSearch() {
+  $('search').hidden = false;
+  $('search-btn').setAttribute('aria-expanded', 'true');
+  $<HTMLInputElement>('search-input').focus();
+}
+function closeSearch() {
+  query = '';
+  $<HTMLInputElement>('search-input').value = '';
+  $('search').hidden = true;
+  $('search-btn').setAttribute('aria-expanded', 'false');
+  if (!projectId) renderHome();
+}
+$('search-btn').addEventListener('click', () => ($('search').hidden ? openSearch() : closeSearch()));
+$('search-close').addEventListener('click', closeSearch);
+$('search-input').addEventListener('input', (e) => {
+  query = (e.target as HTMLInputElement).value;
+  renderHome();
+});
+$('search-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeSearch();
+  // Intro abre el primer proyecto que coincide.
+  if (e.key === 'Enter' && !e.isComposing) {
+    const first = projects.find(searchMatches);
+    if (first && query.trim()) location.hash = '#/p/' + first.id;
+  }
+});
+// «/» abre la búsqueda desde la portada.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== '/' || projectId || !$('login').hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+  if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
+  e.preventDefault();
+  openSearch();
+});
 
 // ── Portada: proyectos ──
 function renderHome() {
@@ -597,24 +686,27 @@ function renderHome() {
     change('POST', '/projects', { name, kind: kind.value }, (r: { id: string }) => (location.hash = '#/p/' + r.id));
   };
   newInput.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && create());
+  const searching = !!query.trim();
+  const found = projects.filter(searchMatches);
   $('projects').replaceChildren(
-    ...projects.map((p) =>
+    ...(searching && !found.length ? [el('div', { class: 'empty' }, `Ningún proyecto coincide con «${query.trim()}».`)] : []),
+    ...found.map((p) =>
       el(
         'div',
         { class: 'project', role: 'link', tabindex: '0', onclick: () => (location.hash = '#/p/' + p.id), onkeydown: (e: KeyboardEvent) => e.key === 'Enter' && (location.hash = '#/p/' + p.id) },
         el(
           'div',
           { class: 'project-head' },
-          el('h2', {}, p.name),
+          el('h2', {}, highlight(p.name)),
           el('span', { class: 'kind' }, p.repo ?? KIND_LABEL[p.kind]),
           el('button', { class: 'icon', title: 'Editar proyecto', onclick: (e: Event) => (e.stopPropagation(), projectDialog(p)) }, '✎'),
-          deleteButton(`Eliminar el proyecto y sus ${p.counts.todo + p.counts.doing + p.counts.done + p.counts.archived} tareas`, () => change('DELETE', '/projects/' + p.id)),
+          deleteButton(`Eliminar el proyecto y sus ${STATUSES.reduce((n, s) => n + p.counts[s], 0)} tareas`, () => change('DELETE', '/projects/' + p.id)),
         ),
         el('div', { class: 'bar' }, progressBar(p.counts)),
         el('div', { class: 'project-counts' }, STATUSES.map((s) => el('span', {}, dot(s), STATUS_LABEL[s] + ' ' + p.counts[s]))),
       ),
     ),
-    el('div', { class: 'new-project' }, el('div', { class: 'add-row' }, addButton(newInput, create, 'Crear proyecto'), newInput, kind)),
+    ...(searching ? [] : [el('div', { class: 'new-project' }, el('div', { class: 'add-row' }, addButton(newInput, create, 'Crear proyecto'), newInput, kind))]),
   );
 }
 
@@ -660,13 +752,14 @@ function render() {
   const visible = d.sections.filter((s) => !narrowed || shown(s).length);
   const sectionsBox = $('sections');
   sectionsBox.replaceChildren(
-    ...(narrowed && !visible.length ? [el('div', { class: 'empty' }, activeFilters() ? 'Ninguna tarea con estos filtros.' : 'Nada con este estado.')] : []),
+    ...(narrowed && !visible.length ? [el('div', { class: 'empty' }, activeFilters() ? 'Ninguna tarea con estos filtros.' : filter === 'idea' ? 'Sin ideas todavía.' : 'Nada con este estado.')] : []),
     ...visible.map((section) => {
       const tasks = shown(section);
       const doneCount = section.tasks.filter((t) => t.status === 'done').length;
+      const ideaCount = section.tasks.filter((t) => t.status === 'idea').length;
       const count =
         filter === null
-          ? tasks.length + ' abiertas' + (doneCount ? ' · ' + doneCount + ' por revisar' : '')
+          ? tasks.length + ' abiertas' + (doneCount ? ' · ' + doneCount + ' por revisar' : '') + (ideaCount ? ' · ' + ideaCount + (ideaCount === 1 ? ' idea' : ' ideas') : '')
           : tasks.length + (tasks.length === 1 ? ' tarea' : ' tareas');
       const isFolded = folded.has(section.id);
       const toggle = () => {
@@ -861,7 +954,7 @@ $('sections').addEventListener('pointerdown', (e) => {
   const t = e.target as HTMLElement;
   if (t.closest('button, a, input, textarea, select, .details')) return;
   const li = t.closest<HTMLElement>('li.task');
-  if (!li || li.classList.contains('draft') || li.querySelector('input.edit')) return;
+  if (!li || li.classList.contains('draft') || li.querySelector('.edit')) return;
   pending = { e, li };
   if (e.pointerType !== 'mouse') pending.timer = setTimeout(() => pending && startDrag(pending.e, pending.li), 350);
 });

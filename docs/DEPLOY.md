@@ -46,7 +46,7 @@ Abre la URL en el móvil, entra con GitHub y elige **Añadir a pantalla de inici
 
 ## 6. Conectar Claude
 
-En la web, pulsa **🔌 Conectar Claude** y sigue los pasos:
+En la web, pulsa **ⓘ Conectar Claude** (arriba a la derecha) y sigue los pasos:
 
 - **Claude (web, escritorio y móvil):** Ajustes › Conectores › Añadir conector personalizado, con la URL `https://todo-ai.<tu-subdominio>.workers.dev/mcp`. Al conectar te pedirá entrar en TODO-AI y confirmar. Si lo añades en la web, también aparece en la app del móvil.
 - **Claude Code:** `claude mcp add --transport http todo-ai https://todo-ai.<tu-subdominio>.workers.dev/mcp`, y después `/mcp` para iniciar sesión.
