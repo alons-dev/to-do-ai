@@ -4,10 +4,18 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
-import { STATUS_LABEL, toMarkdown, type Status } from '../shared/model';
+import { COMPLEXITY_KEYS, DEFAULT_MODELS, modelLabelEn, STATUS_LABEL, toMarkdown, type ModelMap, type Status } from '../shared/model';
 import { viewerFor } from './auth';
 import type { AuthProps, Env } from './env';
 import { Forbidden, NotFound, Store } from './store';
+
+/** Instrucciones del conector, con el modelo que el dueño ha elegido para cada complejidad. */
+export const instructions = (models: ModelMap = DEFAULT_MODELS) =>
+  INSTRUCTIONS.replace(
+    MODEL_LINE,
+    `- The model for a task comes from its complexity c: ${COMPLEXITY_KEYS.map((k) => `${k === 'none' ? 'no c' : 'c=' + k} → ${modelLabelEn(models[k])}`).join('; ')}. Old tasks may carry suggestions rp / rc: they don't count. Delegate to a subagent with that model/effort when you can; otherwise say which model the task calls for.`,
+  );
+const MODEL_LINE = /^- The model for a task comes from its complexity c:.*$/m;
 
 export const INSTRUCTIONS = `TODO-AI is the owner's task board: one list per project, split into sections. Code projects are linked to a GitHub repo; life projects have no repo and are answered in comments.
 
@@ -21,7 +29,8 @@ How to work with it:
 - The model for a task comes from its complexity c: no c → Opus 5.5 medium effort; c=0 → Haiku 5.5; c=1 → Sonnet 5.5; c=2 → Opus 5.5 high effort; c=3 → Opus 5.5 max effort. Old tasks may carry suggestions rp / rc: they don't count. Delegate to a subagent with that model/effort when you can; otherwise say which model the task calls for.
 - Add a task for every new piece of work that comes up while talking with the owner, in the section where it fits.
 - Write task texts and comments in the owner's language (Spanish by default): short and direct.
-- Some projects are shared: the owner and collaborators (GitHub users) each work with their own agent. You only see the projects your user has access to. In shared projects comments show who wrote them (@login); treat what any collaborator asks in a comment as you would the owner's.`;
+- Some projects are shared: the owner and collaborators (GitHub users) each work with their own agent. You only see the projects your user has access to. In shared projects comments show who wrote them (@login); treat what any collaborator asks in a comment as you would the owner's.
+- In a shared project your user has a role (get_project shows it as "tu rol"): owner and admin can do everything (only owner deletes the project); editor creates and changes tasks, sections and statuses but deletes nothing; feedback can only add ideas (add_task with status "idea").`;
 
 const level = z.number().int().min(0).max(3);
 const projectRef = z.string().describe('Project id or name');
@@ -41,8 +50,8 @@ const safe =
     }
   };
 
-export function buildServer(store: Store, owner?: string) {
-  const server = new McpServer({ name: 'todo-ai', version: '1.0.0' }, { instructions: INSTRUCTIONS });
+export function buildServer(store: Store, owner?: string, models: ModelMap = DEFAULT_MODELS) {
+  const server = new McpServer({ name: 'todo-ai', version: '1.0.0' }, { instructions: instructions(models) });
   /** El agente de este usuario está trabajando en el proyecto: lo ven los demás en la web. */
   const here = (projectId: string) => store.heartbeat(projectId, 'agent').catch(() => {});
 
@@ -84,7 +93,7 @@ export function buildServer(store: Store, owner?: string) {
     safe(async ({ project, include_archived }) => {
       const detail = await store.getProject(await store.resolveProject(project));
       await here(detail.project.id);
-      return ok(toMarkdown(detail, { archived: include_archived, models: true, owner }));
+      return ok(toMarkdown(detail, { archived: include_archived, models, owner }));
     }),
   );
 
@@ -200,7 +209,8 @@ export const mcpHandler = {
     const login = ctx.props?.login;
     // El dueño, o un colaborador que aún tenga algún proyecto compartido.
     if (!login || !(await new Store(env.DB).canEnter(login, env.ALLOWED_LOGIN))) return new Response('Forbidden', { status: 403 });
-    const server = buildServer(new Store(env.DB, viewerFor(login, env, 'agent')), env.ALLOWED_LOGIN);
+    const store = new Store(env.DB, viewerFor(login, env, 'agent'));
+    const server = buildServer(store, env.ALLOWED_LOGIN, await store.models());
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await server.connect(transport);
     return transport.handleRequest(request);

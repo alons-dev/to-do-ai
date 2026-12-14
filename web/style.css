@@ -252,3 +252,33 @@ li.task.live > .row { animation: live-flash var(--live-ms, 6s) ease-out forwards
 .member-add input { flex: 1; }
 .dialog p.error { color: var(--danger); min-height: 0; margin: 6px 0 0; }
 .dialog p.error:empty { display: none; }
+
+/* ── Roles ── */
+.role-tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.status-btn.static, .lvl.static { cursor: default; }
+.text.readonly { cursor: default; }
+.role-select { font: inherit; font-size: 12.5px; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+.role-select:disabled { opacity: .7; }
+.member-add .role-select { flex: none; }
+.role-help { margin: 6px 0 4px; padding-left: 18px; font-size: 12.5px; color: var(--muted); display: grid; gap: 2px; }
+.role-help b { color: var(--text); font-weight: 600; }
+
+/* ── Listo: archivar todo ── */
+.bulk-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 10px 12px 10px 16px;
+            border-radius: 12px; background: color-mix(in srgb, var(--done) 10%, var(--card)); border: 1px solid color-mix(in srgb, var(--done) 30%, var(--line));
+            font-size: 13.5px; }
+
+/* ── Ajustes: modelos por complejidad ── */
+.settings-btn { display: inline-flex; align-items: center; padding: 4px 6px; }
+.models { display: grid; gap: 10px; margin: 14px 0 6px; }
+.model-row { display: grid; gap: 5px; }
+.model-level { font-size: 12.5px; font-weight: 600; }
+.model-pick { display: grid; grid-template-columns: 1fr 1.3fr; gap: 8px; }
+.dialog .model-pick select { width: 100%; min-width: 0; font: inherit; font-size: 13.5px; padding: 7px 8px; border-radius: 9px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+@media (max-width: 560px) { .model-pick { grid-template-columns: 1fr; } }
+.dialog .role-select { width: auto; flex: none; padding: 4px 6px; background: var(--card); }
+/* Los botones de arriba a la derecha no bajan de línea aunque el subtítulo sea largo: es el subtítulo el que se parte. */
+header { flex-wrap: nowrap; }
+header > div:first-child { flex: 1; min-width: 0; }
+.header-right { flex: none; }
+.role-help li { margin: 0; }

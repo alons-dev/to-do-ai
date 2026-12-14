@@ -1,8 +1,8 @@
 // Acceso a D1. Cada escritura sube el contador `version` en el mismo lote, para que la web recargue.
 // Con `viewer`, solo se ve y se toca lo suyo: el dueño, todo; un colaborador, los proyectos compartidos con él.
 
-import { emptyCounts, slug, STATUSES } from '../shared/model';
-import type { Author, Comment, Presence, ProjectDetail, ProjectKind, ProjectSummary, Section, Status, Task } from '../shared/model';
+import { can, canAssign, COMPLEXITY_KEYS, DEFAULT_MODELS, emptyCounts, slug, STATUSES } from '../shared/model';
+import type { Author, Capability, Comment, Member, ModelMap, Presence, ProjectDetail, ProjectKind, ProjectSummary, Role, Section, Status, Task } from '../shared/model';
 
 export class NotFound extends Error {}
 /** Solo lo puede hacer el dueño. */
@@ -14,6 +14,15 @@ export interface Viewer {
   owner: boolean;
   via: 'web' | 'agent';
 }
+
+const DENIED: Record<Capability, string> = {
+  idea: 'No puedes proponer ideas en este proyecto',
+  edit: 'Con el rol feedback solo puedes proponer ideas',
+  delete: 'Tu rol no permite borrar: hace falta admin o propietario',
+  manage: 'Solo un admin o propietario puede editar el proyecto',
+  share: 'Solo un admin o propietario puede compartir el proyecto',
+  destroy: 'Solo un propietario puede borrar el proyecto',
+};
 
 /** Tras cuánto sin avisar deja de contar como presente. */
 export const PRESENCE_TTL = { web: 45_000, agent: 120_000 } as const;
@@ -114,18 +123,27 @@ export class Store {
     return this.viewer?.login ?? null;
   }
 
-  private allowed: Promise<Set<string>> | null = null;
-  /** Proyectos compartidos con el colaborador (una consulta por petición). */
+  private allowed: Promise<Map<string, Role>> | null = null;
+  /** Proyectos compartidos con el colaborador y su rol en cada uno (una consulta por petición). */
   private sharedWithMe() {
     return (this.allowed ??= this.db
-      .prepare('SELECT project_id FROM project_members WHERE login = ?')
+      .prepare('SELECT project_id, role FROM project_members WHERE login = ?')
       .bind(this.viewer!.login.toLowerCase())
-      .all<{ project_id: string }>()
-      .then((r) => new Set(r.results.map((x) => x.project_id))));
+      .all<{ project_id: string; role: Role }>()
+      .then((r) => new Map(r.results.map((x) => [x.project_id, x.role]))));
   }
-  /** Si no puede verlo, «no existe» (no se revela qué proyectos hay). */
-  async check(projectId: string) {
-    if (this.restricted && !(await this.sharedWithMe()).has(projectId)) throw new NotFound('No existe ese proyecto');
+  /** Mi rol en el proyecto (el dueño: owner). Si no puede verlo, «no existe» (no se revela qué proyectos hay). */
+  async check(projectId: string): Promise<Role> {
+    if (!this.restricted) return 'owner';
+    const role = (await this.sharedWithMe()).get(projectId);
+    if (!role) throw new NotFound('No existe ese proyecto');
+    return role;
+  }
+  /** Exige un permiso en el proyecto según el rol. */
+  async need(projectId: string, cap: Capability): Promise<Role> {
+    const role = await this.check(projectId);
+    if (!can(role, cap)) throw new Forbidden(DENIED[cap]);
+    return role;
   }
   ownerOnly() {
     if (this.restricted) throw new Forbidden('Solo el dueño puede hacer esto');
@@ -149,10 +167,12 @@ export class Store {
     const [projects, counts, members] = await this.db.batch([
       this.db.prepare('SELECT * FROM projects ORDER BY position, created_at'),
       this.db.prepare('SELECT project_id, status, COUNT(*) AS n FROM tasks GROUP BY project_id, status'),
-      this.db.prepare('SELECT project_id, login FROM project_members ORDER BY added_at'),
+      this.db.prepare('SELECT project_id, login, role FROM project_members ORDER BY added_at'),
     ]);
-    const byMembers = new Map<string, string[]>();
-    for (const m of members.results as { project_id: string; login: string }[]) byMembers.set(m.project_id, [...(byMembers.get(m.project_id) ?? []), m.login]);
+    const byMembers = new Map<string, Member[]>();
+    for (const m of members.results as { project_id: string; login: string; role: Role }[]) {
+      byMembers.set(m.project_id, [...(byMembers.get(m.project_id) ?? []), { login: m.login, role: m.role }]);
+    }
     const mine = this.restricted ? await this.sharedWithMe() : null;
     const byProject = new Map<string, ProjectSummary['counts']>();
     for (const row of counts.results as { project_id: string; status: Status; n: number }[]) {
@@ -162,11 +182,11 @@ export class Store {
     }
     return (projects.results as unknown as ProjectRow[])
       .filter((r) => !mine || mine.has(r.id))
-      .map((r) => ({ ...toProject(r), counts: byProject.get(r.id) ?? emptyCounts(), members: byMembers.get(r.id) ?? [] }));
+      .map((r) => ({ ...toProject(r), counts: byProject.get(r.id) ?? emptyCounts(), members: byMembers.get(r.id) ?? [], role: mine?.get(r.id) ?? 'owner' }));
   }
 
   async getProject(id: string): Promise<ProjectDetail> {
-    await this.check(id);
+    const role = await this.check(id);
     const [project, sections, tasks, comments, members] = await this.db.batch([
       this.db.prepare('SELECT * FROM projects WHERE id = ?').bind(id),
       this.db.prepare('SELECT id, name, position FROM sections WHERE project_id = ? ORDER BY position, id').bind(id),
@@ -174,7 +194,7 @@ export class Store {
       this.db
         .prepare('SELECT c.* FROM comments c JOIN tasks t ON t.id = c.task_id WHERE t.project_id = ? ORDER BY c.id')
         .bind(id),
-      this.db.prepare('SELECT login FROM project_members WHERE project_id = ? ORDER BY added_at').bind(id),
+      this.db.prepare('SELECT login, role FROM project_members WHERE project_id = ? ORDER BY added_at').bind(id),
     ]);
     const row = project.results[0] as unknown as ProjectRow | undefined;
     if (!row) throw new NotFound('No existe ese proyecto');
@@ -189,7 +209,8 @@ export class Store {
     return {
       project: toProject(row),
       sections: (sections.results as unknown as Omit<Section, 'tasks'>[]).map((s) => ({ ...s, tasks: bySection.get(s.id) ?? [] })),
-      members: (members.results as { login: string }[]).map((m) => m.login),
+      members: (members.results as { login: string; role: Role }[]).map((m) => ({ login: m.login, role: m.role })),
+      role,
     };
   }
 
@@ -227,7 +248,7 @@ export class Store {
   }
 
   async updateProject(id: string, patch: { name?: string; kind?: ProjectKind; repo?: string | null; description?: string | null }) {
-    this.ownerOnly();
+    await this.need(id, 'manage');
     const fields = (['name', 'kind', 'repo', 'description'] as const).filter((k) => patch[k] !== undefined).map((k) => [k, patch[k]] as const);
     if (!fields.length) return;
     const now = Date.now();
@@ -241,7 +262,7 @@ export class Store {
   }
 
   async deleteProject(id: string) {
-    this.ownerOnly();
+    await this.need(id, 'destroy');
     const [res] = await this.db.batch([this.db.prepare('DELETE FROM projects WHERE id = ?').bind(id), this.bump()]);
     if (!res.meta.changes) throw new NotFound('No existe ese proyecto');
   }
@@ -249,7 +270,7 @@ export class Store {
   // ── Categorías ──
 
   async addSection(projectId: string, name: string): Promise<number> {
-    await this.check(projectId);
+    await this.need(projectId, 'edit');
     const now = Date.now();
     const [res] = await this.db.batch([
       this.db
@@ -294,6 +315,7 @@ export class Store {
 
   async renameSection(id: number, name: string) {
     const projectId = await this.sectionProject(id);
+    await this.need(projectId, 'edit');
     await this.db.batch([
       this.db.prepare('UPDATE sections SET name = ? WHERE id = ?').bind(name, id),
       this.touch(projectId, Date.now()),
@@ -301,10 +323,10 @@ export class Store {
     ]);
   }
 
-  /** Borra la categoría con sus tareas: solo el dueño. */
+  /** Borra la categoría con sus tareas: admin o propietario. */
   async deleteSection(id: number) {
     const projectId = await this.sectionProject(id);
-    this.ownerOnly();
+    await this.need(projectId, 'delete');
     await this.db.batch([this.db.prepare('DELETE FROM sections WHERE id = ?').bind(id), this.touch(projectId, Date.now()), this.bump()]);
   }
 
@@ -313,6 +335,9 @@ export class Store {
   /** Crea la tarea con el número libre más bajo del proyecto (el de una tarea borrada vuelve a usarse). */
   async addTask(sectionId: number, t: NewTask): Promise<{ id: number; number: number }> {
     const projectId = await this.sectionProject(sectionId);
+    const role = await this.check(projectId);
+    // feedback solo propone ideas.
+    if (!can(role, 'edit') && !(can(role, 'idea') && t.status === 'idea')) throw new Forbidden('Con el rol feedback solo puedes crear ideas (estado idea)');
     const now = Date.now();
     const [res] = await this.db.batch([
       this.db
@@ -354,6 +379,7 @@ export class Store {
 
   async updateTask(id: number, changes: TaskChanges) {
     const current = await this.getTask(id);
+    await this.need(current.projectId, 'edit');
     if (changes.sectionId !== undefined && (await this.sectionProject(changes.sectionId)) !== current.projectId) {
       throw new NotFound('Esa categoría es de otro proyecto');
     }
@@ -377,6 +403,7 @@ export class Store {
    */
   async moveTask(id: number, sectionId: number, anchor?: { id: number; place: 'before' | 'after' }) {
     const task = await this.getTask(id);
+    await this.need(task.projectId, 'edit');
     if ((await this.sectionProject(sectionId)) !== task.projectId) throw new NotFound('Esa categoría es de otro proyecto');
     const { results: all } = await this.db
       .prepare('SELECT id, number FROM tasks WHERE project_id = ? ORDER BY number')
@@ -410,6 +437,7 @@ export class Store {
 
   async deleteTask(id: number) {
     const { projectId } = await this.getTask(id);
+    await this.need(projectId, 'delete');
     await this.db.batch([this.db.prepare('DELETE FROM tasks WHERE id = ?').bind(id), this.touch(projectId, Date.now()), this.bump()]);
   }
 
@@ -417,6 +445,7 @@ export class Store {
 
   async addComment(taskId: number, author: Author, text: string): Promise<number> {
     const { projectId } = await this.getTask(taskId);
+    await this.need(projectId, 'edit');
     const now = Date.now();
     const [res] = await this.db.batch([
       this.db
@@ -438,38 +467,102 @@ export class Store {
     await this.check(projectId).catch(() => {
       throw new NotFound('No existe ese comentario');
     });
+    await this.need(projectId, 'delete');
     const [res] = await this.db.batch([this.db.prepare('DELETE FROM comments WHERE id = ?').bind(id), this.bump()]);
     if (!res.meta.changes) throw new NotFound('No existe ese comentario');
   }
 
-  // ── Compartir (solo el dueño) ──
-
-  async members(projectId: string): Promise<string[]> {
-    await this.check(projectId);
-    const { results } = await this.db.prepare('SELECT login FROM project_members WHERE project_id = ? ORDER BY added_at').bind(projectId).all<{ login: string }>();
-    return results.map((r) => r.login);
+  /** Archiva de una vez las tareas en Listo (de todo el proyecto o de una categoría). Devuelve cuántas. */
+  async archiveDone(projectId: string, sectionId?: number): Promise<number> {
+    await this.need(projectId, 'edit');
+    if (sectionId !== undefined && (await this.sectionProject(sectionId)) !== projectId) throw new NotFound('Esa categoría es de otro proyecto');
+    const now = Date.now();
+    const [res] = await this.db.batch([
+      this.db
+        .prepare(`UPDATE tasks SET status = 'archived', updated_at = ?, updated_by = ? WHERE project_id = ? AND status = 'done'${sectionId !== undefined ? ' AND section_id = ?' : ''}`)
+        .bind(now, this.actor, projectId, ...(sectionId !== undefined ? [sectionId] : [])),
+      this.touch(projectId, now),
+      this.bump(),
+    ]);
+    return res.meta.changes ?? 0;
   }
 
-  async addMember(projectId: string, login: string, ownerLogin: string) {
-    this.ownerOnly();
+  // ── Compartir: admin o propietario (el admin, solo con roles hasta admin) ──
+
+  async members(projectId: string): Promise<Member[]> {
+    await this.check(projectId);
+    const { results } = await this.db
+      .prepare('SELECT login, role FROM project_members WHERE project_id = ? ORDER BY added_at')
+      .bind(projectId)
+      .all<Member>();
+    return results;
+  }
+
+  private memberRole(projectId: string, login: string) {
+    return this.db.prepare('SELECT role FROM project_members WHERE project_id = ? AND login = ?').bind(projectId, login).first<Role>('role');
+  }
+
+  /** Añade a alguien con un rol, o le cambia el rol si ya estaba. */
+  async addMember(projectId: string, login: string, role: Role, ownerLogin: string) {
+    const mine = await this.need(projectId, 'share');
     await this.getProject(projectId);
     const l = login.toLowerCase();
     if (l === ownerLogin.toLowerCase()) throw new Forbidden('Ese es el dueño: ya tiene acceso');
+    if (!canAssign(mine, role)) throw new Forbidden('Un admin solo puede dar roles hasta admin');
+    const current = await this.memberRole(projectId, l);
+    if (current && !canAssign(mine, current)) throw new Forbidden('No puedes cambiar a un propietario');
     await this.db.batch([
-      this.db.prepare('INSERT OR IGNORE INTO project_members (project_id, login, added_at) VALUES (?, ?, ?)').bind(projectId, l, Date.now()),
+      this.db
+        .prepare(
+          `INSERT INTO project_members (project_id, login, role, added_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT (project_id, login) DO UPDATE SET role = excluded.role`,
+        )
+        .bind(projectId, l, role, Date.now()),
       this.bump(),
     ]);
   }
 
+  async setRole(projectId: string, login: string, role: Role, ownerLogin: string) {
+    if (!(await this.memberRole(projectId, login.toLowerCase()))) {
+      await this.check(projectId);
+      throw new NotFound('No estaba compartido con esa cuenta');
+    }
+    await this.addMember(projectId, login, role, ownerLogin);
+  }
+
   async removeMember(projectId: string, login: string) {
-    this.ownerOnly();
+    const mine = await this.need(projectId, 'share');
     const l = login.toLowerCase();
-    const [res] = await this.db.batch([
+    const current = await this.memberRole(projectId, l);
+    if (!current) throw new NotFound('No estaba compartido con esa cuenta');
+    if (!canAssign(mine, current)) throw new Forbidden('No puedes quitar a un propietario');
+    await this.db.batch([
       this.db.prepare('DELETE FROM project_members WHERE project_id = ? AND login = ?').bind(projectId, l),
       this.db.prepare('DELETE FROM presence WHERE project_id = ? AND login = ?').bind(projectId, l),
       this.bump(),
     ]);
-    if (!res.meta.changes) throw new NotFound('No estaba compartido con esa cuenta');
+  }
+
+  // ── Ajustes del dueño ──
+
+  /** Modelo y esfuerzo por complejidad (lo que falte, por defecto). */
+  async models(): Promise<ModelMap> {
+    const raw = await this.db.prepare("SELECT value FROM settings WHERE key = 'models'").first<string>('value');
+    let saved: Partial<ModelMap> = {};
+    try {
+      saved = raw ? JSON.parse(raw) : {};
+    } catch {}
+    return Object.fromEntries(COMPLEXITY_KEYS.map((k) => [k, saved[k] ?? DEFAULT_MODELS[k]])) as ModelMap;
+  }
+
+  async setModels(models: ModelMap) {
+    this.ownerOnly();
+    await this.db.batch([
+      this.db
+        .prepare("INSERT INTO settings (key, value, updated_at) VALUES ('models', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+        .bind(JSON.stringify(models), Date.now()),
+      this.bump(),
+    ]);
   }
 
   /** ¿Puede entrar? El dueño siempre; los demás, si tienen algún proyecto compartido. */

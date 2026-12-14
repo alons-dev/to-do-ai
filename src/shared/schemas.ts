@@ -1,7 +1,7 @@
 // Validación de lo que llega a la API (solo el servidor: zod no entra en la web).
 
 import { z } from 'zod';
-import { GITHUB_LOGIN, STATUSES } from './model';
+import { CLAUDE_MODELS, COMPLEXITY_KEYS, EFFORTS, GITHUB_LOGIN, ROLES, STATUSES } from './model';
 
 export const level = z.number().int().min(0).max(3).nullable();
 export const text = (max: number) => z.string().trim().min(1).max(max);
@@ -44,6 +44,7 @@ export const commentInput = z.object({ text: text(10000) });
 
 /** Compartir un proyecto con un usuario de GitHub (se acepta con @ o como enlace a su perfil). */
 export const memberInput = z.object({
+  role: z.enum(ROLES).default('editor'),
   login: z
     .string()
     .trim()
@@ -52,3 +53,15 @@ export const memberInput = z.object({
 });
 /** Presencia: la tarea que se está editando (id interno), si hay alguna. */
 export const presenceInput = z.object({ editing: z.number().int().positive().nullable().optional() });
+
+export const roleInput = z.object({ role: z.enum(ROLES) });
+
+/** Archivar de una vez lo que está en Listo: todo el proyecto o una categoría. */
+export const archiveDoneInput = z.object({ sectionId: z.number().int().positive().optional() });
+
+/** Modelo y esfuerzo para cada complejidad. */
+const modelChoice = z.object({
+  model: z.string().refine((id) => CLAUDE_MODELS.some((m) => m.id === id), 'Modelo desconocido'),
+  effort: z.enum(EFFORTS).nullable(),
+});
+export const modelsInput = z.object(Object.fromEntries(COMPLEXITY_KEYS.map((k) => [k, modelChoice])) as Record<(typeof COMPLEXITY_KEYS)[number], typeof modelChoice>);

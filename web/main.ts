@@ -1,19 +1,31 @@
 // TODO-AI · la web. Sin framework: el DOM se construye con `el()` (nunca innerHTML: el texto no se interpreta como HTML).
 
 import {
+  can,
+  canAssign,
+  CLAUDE_MODELS,
   COMPLEXITY,
-  DEFAULT_MODEL,
+  COMPLEXITY_KEYS,
+  EFFORT_LABEL,
+  EFFORTS,
   emptyCounts,
   GITHUB_LOGIN,
-  MODEL,
   modelFor,
+  ROLE_HELP,
+  ROLE_LABEL,
+  ROLES,
   parseActor,
   PRIORITY,
   STATUS_LABEL,
   STATUSES,
   type Author,
+  type Capability,
   type Comment,
   type Counts,
+  type Effort,
+  type Member,
+  type ModelMap,
+  type Role,
   type Presence,
   type ProjectDetail,
   type ProjectKind,
@@ -39,6 +51,7 @@ interface Me {
   login: string;
   owner: boolean;
   ownerLogin: string;
+  models: ModelMap;
 }
 let me: Me | null = null;
 let online: Presence[] = [];
@@ -47,6 +60,10 @@ const same = (a: string | null | undefined, b: string | null | undefined) => !!a
 const whoOf = (login: string | null | undefined) => login ?? me?.ownerLogin ?? null;
 const isMe = (login: string | null | undefined) => same(whoOf(login), me?.login);
 const isShared = () => !!detail?.members?.length;
+/** Mi rol en el proyecto abierto y lo que me deja hacer. */
+const myRole = (): Role => detail?.role ?? 'owner';
+const allowed = (cap: Capability) => can(myRole(), cap);
+const model = (c: number | null) => modelFor(c, me?.models);
 /** Tareas que acaba de cambiar otra persona (o un agente): se resaltan unos segundos. */
 const live = new Map<number, { by: string; until: number }>();
 const LIVE_MS = 6000;
@@ -184,13 +201,14 @@ function handleError(e: unknown) {
 }
 
 async function refresh() {
-  const v = await api<{ version: number }>('GET', '/version');
+  const [v, who] = await Promise.all([api<{ version: number }>('GET', '/version'), api<Me>('GET', '/me')]);
   version = v.version;
+  me = who; // también trae los modelos, que el dueño puede cambiar
   if (projectId) {
     const id = projectId;
     const d = await api<ProjectDetail>('GET', '/projects/' + id).catch((e) => {
       if (e instanceof Unauthorized) throw e;
-      location.hash = '#/';
+      go('/', true);
       return null;
     });
     if (id !== projectId || !d) return;
@@ -219,19 +237,35 @@ function markLive(before: ProjectDetail | null, after: ProjectDetail) {
 }
 
 function showLogin() {
-  for (const id of ['home', 'project', 'back', 'search-btn', 'connect-btn', 'logout-btn']) $(id).hidden = true;
+  for (const id of ['home', 'project', 'back', 'search-btn', 'settings-btn', 'connect-btn', 'logout-btn']) $(id).hidden = true;
   me = null;
   $('login').hidden = false;
+  // Tras entrar, vuelve a la misma lista.
+  $<HTMLAnchorElement>('login-link').href = '/auth/login?next=' + encodeURIComponent(location.pathname);
   document.body.classList.add('logged-out'); // la tarjeta de entrada ya lleva el nombre
   $('title').textContent = 'TODO-AI';
   $('subtitle').replaceChildren();
   setSaved('');
 }
 
-/** #/ = portada; #/p/<id> = lista de un proyecto. */
+// ── Direcciones: / = portada; /<id> = lista de un proyecto ──
+/** El id del proyecto de la dirección actual, o null en la portada. */
+const pathId = () => location.pathname.match(/^\/([\w-]+)\/?$/)?.[1] ?? null;
+/** Navega sin recargar (`replace`: sin dejar la página anterior en el historial). */
+function go(path: string, replace = false) {
+  if (location.pathname !== path) history[replace ? 'replaceState' : 'pushState'](null, '', path);
+  route();
+}
+// Los enlaces antiguos (#/p/<id>) siguen funcionando.
+if (location.hash.startsWith('#/')) history.replaceState(null, '', '/' + (location.hash.match(/^#\/p\/([\w-]+)/)?.[1] ?? ''));
+window.addEventListener('popstate', route);
+$('back').addEventListener('click', (e) => {
+  e.preventDefault();
+  go('/');
+});
+
 async function route() {
-  const m = location.hash.match(/^#\/p\/([\w-]+)/);
-  const id = m ? m[1] : null;
+  const id = pathId();
   if (id !== projectId) {
     if (projectId && isShared()) api('DELETE', `/projects/${projectId}/presence`).catch(() => {});
     projectId = id;
@@ -264,12 +298,12 @@ async function route() {
     document.body.classList.remove('logged-out');
     $('search-btn').hidden = !!id;
     $('connect-btn').hidden = false;
+    $('settings-btn').hidden = !me?.owner;
     $('logout-btn').hidden = false;
   } catch (e) {
     handleError(e);
   }
 }
-window.addEventListener('hashchange', route);
 
 // Cambios hechos fuera (el agente, otro dispositivo): se recarga si no estás escribiendo ni con un menú abierto.
 setInterval(async () => {
@@ -478,13 +512,13 @@ function levelMenu(anchor: HTMLElement, task: Levels, field: 'p' | 'c', set: (v:
   const items: MenuItem[] = [];
   if (has(rec) && task[field] !== rec) items.push({ label: 'Usar sugerencia: ' + letter + rec, hint: names[rec], run: () => set(rec) });
   names.forEach((n, i) =>
-    items.push({ label: letter + i + ' · ' + n, hint: isP ? '' : MODEL[i], current: task[field] === i, run: () => set(i) }),
+    items.push({ label: letter + i + ' · ' + n, hint: isP ? '' : model(i), current: task[field] === i, run: () => set(i) }),
   );
-  items.push({ label: 'Sin valor', hint: isP ? '' : DEFAULT_MODEL, current: !has(task[field]), run: () => set(null) });
+  items.push({ label: 'Sin valor', hint: isP ? '' : model(null), current: !has(task[field]), run: () => set(null) });
   popup(anchor, isP ? 'Prioridad' : 'Complejidad', items);
 }
 
-function levelBadge(task: Levels, field: 'p' | 'c', set = (v: number | null) => patchTask(task as Task, { [field]: v })) {
+function levelBadge(task: Levels, field: 'p' | 'c', set: ((v: number | null) => void) | null = (v) => patchTask(task as Task, { [field]: v })) {
   const isP = field === 'p';
   const v = task[field];
   const rec = isP ? task.rp : task.rc;
@@ -504,8 +538,11 @@ function levelBadge(task: Levels, field: 'p' | 'c', set = (v: number | null) => 
   } else {
     cls += ' none';
   }
-  if (!isP) title += ' · Modelo: ' + modelFor(task.c);
-  const b = el('button', { class: cls, title, onclick: (e: Event) => (e.stopPropagation(), levelMenu(e.currentTarget as HTMLElement, task, field, set)) }, text);
+  if (!isP) title += ' · Modelo: ' + model(task.c);
+  // Sin permiso para cambiarla (feedback), solo se ve.
+  const b = set
+    ? el('button', { class: cls, title, onclick: (e: Event) => (e.stopPropagation(), levelMenu(e.currentTarget as HTMLElement, task, field, set)) }, text)
+    : el('span', { class: cls + ' static', title }, text);
   if (isP && has(v)) b.style.setProperty('--lc', 'var(--p' + v + ')');
   return b;
 }
@@ -533,9 +570,10 @@ function focusComment(taskId: number) {
 }
 
 function taskItem(task: Task) {
-  const textNode = el('div', { class: 'text', title: 'Clic para editar' }, el('span', { class: 'task-id' }, '#' + task.number), rich(task.text));
+  const edit = allowed('edit');
+  const textNode = el('div', { class: 'text' + (edit ? '' : ' readonly'), title: edit ? 'Clic para editar' : undefined }, el('span', { class: 'task-id' }, '#' + task.number), rich(task.text));
   textNode.addEventListener('click', (e) => {
-    if ((e.target as HTMLElement).tagName === 'A') return;
+    if ((e.target as HTMLElement).tagName === 'A' || !edit) return;
     editTask(textNode, task);
   });
   const n = task.comments.length;
@@ -546,18 +584,20 @@ function taskItem(task: Task) {
   const row = el(
     'div',
     { class: 'row' },
-    el('button', { class: 'status-btn', title: 'Estado: ' + STATUS_LABEL[task.status], onclick: (e: Event) => (e.stopPropagation(), statusMenu(e.currentTarget as HTMLElement, task)) }, dot(task.status)),
-    el('div', { class: 'levels' }, levelBadge(task, 'p'), levelBadge(task, 'c')),
+    edit
+      ? el('button', { class: 'status-btn', title: 'Estado: ' + STATUS_LABEL[task.status], onclick: (e: Event) => (e.stopPropagation(), statusMenu(e.currentTarget as HTMLElement, task)) }, dot(task.status))
+      : el('span', { class: 'status-btn static', title: 'Estado: ' + STATUS_LABEL[task.status] }, dot(task.status)),
+    el('div', { class: 'levels' }, levelBadge(task, 'p', edit ? undefined : null), levelBadge(task, 'c', edit ? undefined : null)),
     textNode,
     el(
       'div',
       { class: 'actions' },
       task.createdBy === 'agent' ? el('span', { class: 'tag agent', title: 'La creó el agente' }, 'IA') : null,
       task.status === 'doing' ? el('span', { class: 'tag' }, 'En progreso') : null,
-      task.status === 'done' ? el('button', { class: 'icon archive', title: 'Revisada: pasar a archivadas', onclick: () => patchTask(task, { status: 'archived' }) }, 'Archivar') : null,
-      task.status === 'idea' ? el('button', { class: 'icon archive', title: 'La idea está lista: pasar a pendientes', onclick: () => patchTask(task, { status: 'todo' }) }, '→ Pendiente') : null,
+      task.status === 'done' && edit ? el('button', { class: 'icon archive', title: 'Revisada: pasar a archivadas', onclick: () => patchTask(task, { status: 'archived' }) }, 'Archivar') : null,
+      task.status === 'idea' && edit ? el('button', { class: 'icon archive', title: 'La idea está lista: pasar a pendientes', onclick: () => patchTask(task, { status: 'todo' }) }, '→ Pendiente') : null,
       el('button', { class: 'icon', title: 'Detalles y comentarios', onclick: toggle }, n ? '💬 ' + n : '💬'),
-      deleteButton('Eliminar tarea', () => change('DELETE', '/tasks/' + task.id)),
+      allowed('delete') ? deleteButton('Eliminar tarea', () => change('DELETE', '/tasks/' + task.id)) : null,
     ),
   );
   // Proyecto compartido: quién la está editando ahora y quién la acaba de cambiar.
@@ -578,17 +618,17 @@ function taskItem(task: Task) {
         el(
           'div',
           { class: 'meta' },
-          el('span', {}, 'Modelo: ', el('b', {}, modelFor(task.c))),
+          el('span', {}, 'Modelo: ', el('b', {}, model(task.c))),
         ),
         task.comments.map((c) =>
           el(
             'div',
             { class: 'comment' + (c.author === 'agent' ? ' agent' : '') },
             el('div', { class: 'body' }, el('span', { class: 'who' }, commentAuthor(c) + ' · ' + when(c.createdAt)), rich(c.text)),
-            deleteButton('Eliminar comentario', () => change('DELETE', '/comments/' + c.id)),
+            allowed('delete') ? deleteButton('Eliminar comentario', () => change('DELETE', '/comments/' + c.id)) : null,
           ),
         ),
-        commentBox(task),
+        edit ? commentBox(task) : null,
       ),
     );
   }
@@ -643,7 +683,8 @@ function createDraft() {
   draft = null;
   if (!text.trim()) return render();
   // La tarea nueva nace en el estado del filtro activo, para que se vea donde la añades.
-  change('POST', `/sections/${sectionId}/tasks`, { text: text.trim(), status: filter ?? 'todo', p, c });
+  // Con el rol feedback solo se proponen ideas.
+  change('POST', `/sections/${sectionId}/tasks`, { text: text.trim(), status: allowed('edit') ? filter ?? 'todo' : 'idea', p, c });
 }
 
 function discardDraft() {
@@ -773,7 +814,7 @@ $('search-input').addEventListener('keydown', (e) => {
   // Intro abre el primer proyecto que coincide.
   if (e.key === 'Enter' && !e.isComposing) {
     const first = projects.find(searchMatches);
-    if (first && query.trim()) location.hash = '#/p/' + first.id;
+    if (first && query.trim()) go('/' + first.id);
   }
 });
 // «/» abre la búsqueda desde la portada.
@@ -792,7 +833,7 @@ function renderHome() {
     const name = newInput.value.trim();
     if (!name) return;
     newInput.value = '';
-    change('POST', '/projects', { name, kind: kind.value }, (r: { id: string }) => (location.hash = '#/p/' + r.id));
+    change('POST', '/projects', { name, kind: kind.value }, (r: { id: string }) => go('/' + r.id));
   };
   newInput.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && create());
   const searching = !!query.trim();
@@ -802,16 +843,17 @@ function renderHome() {
     ...found.map((p) =>
       el(
         'div',
-        { class: 'project', role: 'link', tabindex: '0', onclick: () => (location.hash = '#/p/' + p.id), onkeydown: (e: KeyboardEvent) => e.key === 'Enter' && (location.hash = '#/p/' + p.id) },
+        { class: 'project', role: 'link', tabindex: '0', onclick: () => go('/' + p.id), onkeydown: (e: KeyboardEvent) => e.key === 'Enter' && go('/' + p.id) },
         el(
           'div',
           { class: 'project-head' },
           el('h2', {}, highlight(p.name)),
           p.members.length ? sharedBadge(p.members) : null,
           el('span', { class: 'kind' }, p.repo ?? KIND_LABEL[p.kind]),
-          // Editar y borrar el proyecto: solo el dueño.
-          me?.owner ? el('button', { class: 'icon', title: 'Editar proyecto', onclick: (e: Event) => (e.stopPropagation(), projectDialog(p)) }, '✎') : null,
-          me?.owner ? deleteButton(`Eliminar el proyecto y sus ${STATUSES.reduce((n, s) => n + p.counts[s], 0)} tareas`, () => change('DELETE', '/projects/' + p.id)) : null,
+          p.role !== 'owner' || !me?.owner ? el('span', { class: 'role-tag', title: ROLE_HELP[p.role] }, ROLE_LABEL[p.role]) : null,
+          // Editar: admin o propietario. Borrar: propietario.
+          can(p.role, 'manage') ? el('button', { class: 'icon', title: 'Editar proyecto', onclick: (e: Event) => (e.stopPropagation(), projectDialog(p)) }, '✎') : null,
+          can(p.role, 'destroy') ? deleteButton(`Eliminar el proyecto y sus ${STATUSES.reduce((n, s) => n + p.counts[s], 0)} tareas`, () => change('DELETE', '/projects/' + p.id)) : null,
         ),
         el('div', { class: 'bar' }, progressBar(p.counts)),
         el('div', { class: 'project-counts' }, STATUSES.map((s) => el('span', {}, dot(s), STATUS_LABEL[s] + ' ' + p.counts[s]))),
@@ -821,16 +863,20 @@ function renderHome() {
   );
 }
 
+/** Todos los del proyecto: el dueño y los miembros con su rol. */
+const everyone = (members: Member[]): Member[] => [{ login: me?.ownerLogin ?? '', role: 'owner' as Role }, ...members].filter((m) => m.login);
+const describe = (m: Member) => m.login + (same(m.login, me?.ownerLogin) ? ' (dueño)' : ' (' + ROLE_LABEL[m.role] + ')');
+
 /** «Compartido» en la tarjeta del proyecto: las fotos de quien lo comparte. */
-function sharedBadge(members: string[]) {
-  const all = [me?.ownerLogin ?? '', ...members].filter((l) => l && !same(l, me?.login));
-  return el('span', { class: 'shared', title: 'Compartido: ' + [me?.ownerLogin, ...members].join(', ') }, all.slice(0, 4).map((l) => avatar(l, 18)), all.length > 4 ? '+' + (all.length - 4) : null);
+function sharedBadge(members: Member[]) {
+  const all = everyone(members).filter((m) => !same(m.login, me?.login));
+  return el('span', { class: 'shared', title: 'Compartido: ' + everyone(members).map(describe).join(', ') }, all.slice(0, 4).map((m) => avatar(m.login, 18)), all.length > 4 ? '+' + (all.length - 4) : null);
 }
 
 /** Quién hay en el proyecto y quién está ahora (en la web o con su agente). */
-function people(members: string[]) {
+function people(members: Member[]) {
   // Los demás (tú ya sabes que estás).
-  const all = [me?.ownerLogin ?? '', ...members].filter((l) => l && !same(l, me?.login));
+  const all = everyone(members).filter((m) => !same(m.login, me?.login)).map((m) => m.login);
   return el(
     'div',
     { class: 'people' },
@@ -840,7 +886,7 @@ function people(members: string[]) {
       const status = [web ? 'aquí ahora' : 'no está', agent ? 'su Claude está trabajando' : ''].filter(Boolean).join(' · ');
       return el(
         'span',
-        { class: 'person' + (web ? ' on' : ''), title: login + (same(login, me?.ownerLogin) ? ' (dueño)' : '') + ': ' + status },
+        { class: 'person' + (web ? ' on' : ''), title: describe(everyone(detail?.members ?? []).find((m) => same(m.login, login)) ?? { login, role: 'editor' }) + ': ' + status },
         avatar(login, 22),
         agent ? el('span', { class: 'agent-badge' }, 'IA') : null,
       );
@@ -856,8 +902,12 @@ function renderHeader(d: ProjectDetail) {
     ...[
     el('span', { class: 'kind' }, KIND_LABEL[project.kind]),
     project.repo ? el('a', { href: 'https://github.com/' + project.repo, target: '_blank', rel: 'noreferrer' }, project.repo) : null,
-    me?.owner ? el('button', { class: 'icon', title: 'Editar proyecto', onclick: () => projectDialog(project) }, '✎ Editar') : null,
-    me?.owner ? el('button', { class: 'icon', title: 'Compartir con amigos', onclick: () => shareDialog(project.id, project.name) }, d.members?.length ? '👥 Compartido' : '👥 Compartir') : null,
+    d.role && !me?.owner ? el('span', { class: 'role-tag', title: ROLE_HELP[d.role] }, 'Tu rol: ' + ROLE_LABEL[d.role]) : null,
+    allowed('manage') ? el('button', { class: 'icon', title: 'Editar proyecto', onclick: () => projectDialog(project) }, '✎ Editar') : null,
+    // Compartir: admin o propietario. Los demás ven quién está en el proyecto.
+    allowed('share') || d.members?.length
+      ? el('button', { class: 'icon', title: allowed('share') ? 'Compartir con amigos' : 'Quién está en el proyecto', onclick: () => shareDialog(project.id, project.name) }, allowed('share') ? (d.members?.length ? '👥 Compartido' : '👥 Compartir') : '👥 Personas')
+      : null,
     d.members?.length ? people(d.members) : null,
     project.description ? el('div', { class: 'desc' }, rich(project.description)) : null,
     ].filter((n) => n !== null),
@@ -891,7 +941,21 @@ function render() {
   const narrowed = filter !== null || activeFilters() > 0;
   const visible = d.sections.filter((s) => !narrowed || shown(s).length);
   const sectionsBox = $('sections');
+  const edit = allowed('edit');
+  $('new-section').hidden = !edit;
+  // En Listo: archivar todo de una vez (lo que se ve con los filtros activos no importa: es todo lo que está en Listo).
+  const doneTotal = d.sections.reduce((n, s) => n + s.tasks.filter((t) => t.status === 'done').length, 0);
   sectionsBox.replaceChildren(
+    ...(filter === 'done' && edit && doneTotal
+      ? [
+          el(
+            'div',
+            { class: 'bulk-bar' },
+            el('span', {}, doneTotal === 1 ? '1 tarea por revisar' : `${doneTotal} tareas por revisar`),
+            el('button', { class: 'chip primary', onclick: () => archiveDone() }, doneTotal === 1 ? 'Archivarla' : `Archivar las ${doneTotal}`),
+          ),
+        ]
+      : []),
     ...(narrowed && !visible.length ? [el('div', { class: 'empty' }, activeFilters() ? 'Ninguna tarea con estos filtros.' : filter === 'idea' ? 'Sin ideas todavía.' : 'Nada con este estado.')] : []),
     ...visible.map((section) => {
       const tasks = shown(section);
@@ -919,14 +983,19 @@ function render() {
           el('span', { class: 'chev' }, '▾'),
           title,
           el('span', { class: 'count' }, count),
-          el('button', { class: 'icon', title: 'Renombrar categoría', onclick: (e: Event) => {
-            e.stopPropagation();
-            inlineEdit(title, section.name, (name) => {
-              section.name = name;
-              change('PATCH', '/sections/' + section.id, { name });
-            });
-          } }, '✎'),
-          me?.owner ? deleteButton(`Eliminar la categoría y sus ${section.tasks.length} tareas`, () => change('DELETE', '/sections/' + section.id)) : null,
+          filter === 'done' && edit && tasks.length > 1
+            ? el('button', { class: 'icon archive', title: 'Archivar las tareas en Listo de esta categoría', onclick: (e: Event) => (e.stopPropagation(), archiveDone(section.id)) }, 'Archivar todo')
+            : null,
+          edit
+            ? el('button', { class: 'icon', title: 'Renombrar categoría', onclick: (e: Event) => {
+                e.stopPropagation();
+                inlineEdit(title, section.name, (name) => {
+                  section.name = name;
+                  change('PATCH', '/sections/' + section.id, { name });
+                });
+              } }, '✎')
+            : null,
+          allowed('delete') ? deleteButton(`Eliminar la categoría y sus ${section.tasks.length} tareas`, () => change('DELETE', '/sections/' + section.id)) : null,
         ),
         el(
           'ul',
@@ -934,11 +1003,17 @@ function render() {
           tasks.map(taskItem),
           draft?.sectionId === section.id ? draftItem(draft) : tasks.length ? null : el('li', { class: 'empty' }, 'Sin tareas abiertas.'),
         ),
-        draft?.sectionId === section.id ? null : addTaskRow(section, filter ?? 'todo'),
+        draft?.sectionId === section.id ? null : addTaskRow(section, allowed('edit') ? filter ?? 'todo' : 'idea'),
       );
     }),
   );
   if (draftFocused) focusDraft();
+}
+
+/** Pasa a Archivado todo lo que está en Listo (del proyecto o de una categoría). */
+function archiveDone(sectionId?: number) {
+  if (!projectId) return;
+  change('POST', `/projects/${projectId}/archive-done`, sectionId ? { sectionId } : {});
 }
 
 // ── Filtrar: orden, prioridad, complejidad y autor ──
@@ -1046,58 +1121,136 @@ function projectDialog(p: { id: string; name: string; kind: ProjectKind; repo: s
 }
 
 /** Compartir un proyecto: el dueño añade amigos por su usuario de GitHub y los puede quitar. */
+/**
+ * Compartir un proyecto: añadir amigos por su usuario de GitHub con un rol, cambiarlo o quitarlos.
+ * Admin o propietario (el admin, solo con roles hasta admin). Los demás solo ven quién está.
+ */
 async function shareDialog(id: string, name: string) {
-  let members: string[] = [];
+  let members: Member[] = [];
+  const mine = myRole();
+  const manage = can(mine, 'share');
+  const assignable = ROLES.filter((r) => canAssign(mine, r));
   const list = el('div', { class: 'members' });
   const error = el('p', { class: 'error' });
   const input = el('input', { placeholder: 'usuario de GitHub', autocapitalize: 'off', spellcheck: 'false', autocomplete: 'off' });
+  const roleSelect = (value: Role, onChange: (r: Role) => void, disabled = false) => {
+    const select = el(
+      'select',
+      { class: 'role-select', disabled, title: ROLE_HELP[value] },
+      (disabled ? [value] : assignable).map((r) => el('option', { value: r, selected: r === value }, ROLE_LABEL[r])),
+    );
+    select.addEventListener('change', () => onChange(select.value as Role));
+    return select;
+  };
+  let newRole: Role = 'editor';
+  const run = async (fn: () => Promise<unknown>) => {
+    error.textContent = '';
+    try {
+      await fn();
+      await load();
+    } catch (e) {
+      error.textContent = e instanceof Error ? e.message : 'No se pudo guardar';
+    }
+  };
   const paint = () =>
     list.replaceChildren(
       el('div', { class: 'member' }, avatar(me!.ownerLogin, 24), el('span', {}, me!.ownerLogin), el('small', {}, 'dueño')),
-      ...members.map((login) =>
-        el(
+      ...members.map((m) => {
+        const editable = manage && canAssign(mine, m.role);
+        return el(
           'div',
           { class: 'member' },
-          avatar(login, 24),
-          el('a', { href: 'https://github.com/' + login, target: '_blank', rel: 'noreferrer' }, login),
-          deleteButton('Dejar de compartir con ' + login, async () => {
-            await api('DELETE', `/projects/${id}/members/${login}`).catch((e) => (error.textContent = e.message));
-            await load();
-          }),
-        ),
-      ),
+          avatar(m.login, 24),
+          el('a', { href: 'https://github.com/' + m.login, target: '_blank', rel: 'noreferrer' }, m.login + (same(m.login, me?.login) ? ' (tú)' : '')),
+          roleSelect(m.role, (role) => run(() => api('PATCH', `/projects/${id}/members/${m.login}`, { role })), !editable),
+          editable ? deleteButton('Dejar de compartir con ' + m.login, () => run(() => api('DELETE', `/projects/${id}/members/${m.login}`))) : null,
+        );
+      }),
     );
   const load = async () => {
-    members = await api<string[]>('GET', `/projects/${id}/members`);
+    members = await api<Member[]>('GET', `/projects/${id}/members`);
     paint();
     refresh().catch(() => {});
   };
-  const add = async () => {
+  const add = () => {
     const login = input.value.trim();
     if (!login) return input.focus();
-    error.textContent = '';
-    try {
-      await api('POST', `/projects/${id}/members`, { login });
+    run(async () => {
+      await api('POST', `/projects/${id}/members`, { login, role: newRole });
       input.value = '';
-      await load();
-    } catch (e) {
-      error.textContent = e instanceof Error ? e.message : 'No se pudo compartir';
-    }
+    });
   };
   input.addEventListener('keydown', (e) => e.key === 'Enter' && !e.isComposing && add());
   const close = dialog(
-    el('h2', {}, 'Compartir «' + name + '»'),
-    el('p', {}, 'Tus amigos entran aquí con su GitHub y solo ven este proyecto. Pueden crear, editar y comentar tareas, también con su propio Claude conectado a la misma URL. No pueden borrar el proyecto ni sus categorías.'),
+    el('h2', {}, (manage ? 'Compartir «' : 'Personas en «') + name + '»'),
+    manage
+      ? el('p', {}, 'Tus amigos entran aquí con su GitHub y solo ven este proyecto, también con su propio Claude conectado a la misma URL. Lo que pueden hacer depende de su rol:')
+      : null,
+    manage ? el('ul', { class: 'role-help' }, ROLES.map((r) => el('li', {}, el('b', {}, ROLE_LABEL[r] + ': '), ROLE_HELP[r]))) : null,
     list,
-    el('div', { class: 'member-add' }, input, el('button', { class: 'chip primary', onclick: add }, 'Añadir')),
+    manage ? el('div', { class: 'member-add' }, input, roleSelect(newRole, (r) => (newRole = r)), el('button', { class: 'chip primary', onclick: add }, 'Añadir')) : null,
     error,
-    el('h3', {}, 'Pásales'),
-    copyRow(location.origin),
+    manage ? el('h3', {}, 'Pásales') : null,
+    manage ? copyRow(location.origin) : null,
     el('div', { class: 'buttons' }, el('button', { class: 'chip', onclick: () => close() }, 'Cerrar')),
   );
-  input.focus();
+  if (manage) input.focus();
   await load().catch((e) => (error.textContent = e.message));
 }
+
+/** Ajustes del dueño: qué modelo de Claude (y con qué esfuerzo) resuelve cada complejidad. */
+function settingsDialog() {
+  if (!me) return;
+  const choices = structuredClone(me.models);
+  const error = el('p', { class: 'error' });
+  const rows = COMPLEXITY_KEYS.map((k) => {
+    const c = k === 'none' ? null : Number(k);
+    const modelSelect = el(
+      'select',
+      { class: 'model-select', 'aria-label': 'Modelo' },
+      el('optgroup', { label: 'Actuales' }, CLAUDE_MODELS.filter((m) => m.current).map((m) => el('option', { value: m.id, selected: m.id === choices[k].model }, m.name))),
+      el('optgroup', { label: 'Anteriores' }, CLAUDE_MODELS.filter((m) => !m.current).map((m) => el('option', { value: m.id, selected: m.id === choices[k].model }, m.name))),
+    );
+    const effortSelect = el('select', { class: 'effort-select', 'aria-label': 'Esfuerzo' });
+    const paintEfforts = () => {
+      const def = CLAUDE_MODELS.find((m) => m.id === choices[k].model)?.defaultEffort;
+      effortSelect.replaceChildren(
+        el('option', { value: '', selected: !choices[k].effort }, 'Esfuerzo por defecto' + (def ? ` (${EFFORT_LABEL[def]})` : '')),
+        ...EFFORTS.map((e) => el('option', { value: e, selected: e === choices[k].effort }, 'Esfuerzo ' + EFFORT_LABEL[e])),
+      );
+    };
+    paintEfforts();
+    modelSelect.addEventListener('change', () => {
+      choices[k].model = modelSelect.value;
+      paintEfforts();
+    });
+    effortSelect.addEventListener('change', () => (choices[k].effort = (effortSelect.value || null) as Effort | null));
+    return el(
+      'div',
+      { class: 'model-row' },
+      el('span', { class: 'model-level' }, c === null ? 'Sin complejidad' : 'C' + c + ' · ' + COMPLEXITY[c]),
+      el('div', { class: 'model-pick' }, modelSelect, effortSelect),
+    );
+  });
+  const save = async () => {
+    error.textContent = '';
+    try {
+      me!.models = await api<ModelMap>('PUT', '/settings/models', choices);
+      close();
+      refresh().catch(handleError);
+    } catch (e) {
+      error.textContent = e instanceof Error ? e.message : 'No se pudo guardar';
+    }
+  };
+  const close = dialog(
+    el('h2', {}, 'Modelos por complejidad'),
+    el('p', {}, 'Con qué modelo de Claude, y con qué esfuerzo, hace el agente cada tarea según su complejidad. Se lo dice el conector en cada proyecto.'),
+    el('div', { class: 'models' }, rows),
+    error,
+    el('div', { class: 'buttons' }, el('button', { class: 'chip', onclick: () => close() }, 'Cancelar'), el('button', { class: 'chip primary', onclick: save }, 'Guardar')),
+  );
+}
+$('settings-btn').addEventListener('click', settingsDialog);
 
 function copyRow(text: string) {
   const btn = el('button', { class: 'icon', onclick: async () => {
@@ -1148,7 +1301,7 @@ $('sections').addEventListener('pointerdown', (e) => {
   const t = e.target as HTMLElement;
   if (t.closest('button, a, input, textarea, select, .details')) return;
   const li = t.closest<HTMLElement>('li.task');
-  if (!li || li.classList.contains('draft') || li.querySelector('.edit')) return;
+  if (!li || li.classList.contains('draft') || li.querySelector('.edit') || !allowed('edit')) return;
   pending = { e, li };
   if (e.pointerType !== 'mouse') pending.timer = setTimeout(() => pending && startDrag(pending.e, pending.li), 350);
 });

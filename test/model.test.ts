@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modelFor, parseActor, parseMarkdown, slug, toMarkdown, type ProjectDetail } from '../src/shared/model';
+import { can, canAssign, DEFAULT_MODELS, modelFor, parseActor, parseMarkdown, slug, toMarkdown, type ProjectDetail } from '../src/shared/model';
 import { memberInput, projectInput, taskPatch } from '../src/shared/schemas';
 
 describe('parseMarkdown', () => {
@@ -81,7 +81,7 @@ describe('proyectos compartidos', () => {
   it('el Markdown dice con quién se comparte y de quién es cada comentario', () => {
     const shared: ProjectDetail = {
       project: { id: 'viaje', name: 'Viaje', kind: 'life', repo: null, description: null, position: 1, createdAt: 0, updatedAt: 0 },
-      members: ['ana'],
+      members: [{ login: 'ana', role: 'editor' }],
       sections: [
         {
           id: 1,
@@ -101,7 +101,7 @@ describe('proyectos compartidos', () => {
       ],
     };
     const md = toMarkdown(shared, { owner: 'alons-dev' });
-    expect(md).toContain('compartido: @alons-dev, @ana');
+    expect(md).toContain('compartido: @alons-dev (dueño), @ana (editor)');
     expect(md).toContain('  - @alons-dev: Mío (antiguo)');
     expect(md).toContain('  - @ana: De Ana');
     expect(md).toContain('  - Claude (@ana): Del Claude de Ana');
@@ -122,7 +122,39 @@ describe('proyectos compartidos', () => {
   });
 });
 
+describe('roles', () => {
+  it('cada rol puede lo suyo', () => {
+    expect((['idea', 'edit', 'delete', 'manage', 'share', 'destroy'] as const).map((c) => [can('feedback', c), can('editor', c), can('admin', c), can('owner', c)])).toEqual([
+      [true, true, true, true],
+      [false, true, true, true],
+      [false, false, true, true],
+      [false, false, true, true],
+      [false, false, true, true],
+      [false, false, false, true],
+    ]);
+  });
+  it('el admin comparte hasta admin; el propietario, todo', () => {
+    expect(canAssign('admin', 'admin')).toBe(true);
+    expect(canAssign('admin', 'owner')).toBe(false);
+    expect(canAssign('owner', 'owner')).toBe(true);
+    expect(canAssign('editor', 'feedback')).toBe(false);
+  });
+});
+
+describe('modelos por complejidad', () => {
+  it('usa lo que elija el dueño', () => {
+    const models = { ...DEFAULT_MODELS, '2': { model: 'claude-fable-5-2', effort: 'xhigh' as const } };
+    expect(modelFor(2, models)).toBe('Fable 5.2 · esfuerzo muy alto');
+    expect(modelFor(0, models)).toBe('Haiku 5.5');
+  });
+});
+
 describe('slug', () => {
+  it('no usa rutas de la app', () => {
+    expect(slug('API', [])).toBe('api-2');
+    expect(slug('Auth', [])).toBe('auth-2');
+  });
+
   it('quita acentos y no repite', () => {
     expect(slug('Mi Huerta Ecológica!', [])).toBe('mi-huerta-ecologica');
     expect(slug('Colony Tracker', ['colony-tracker', 'colony-tracker-2'])).toBe('colony-tracker-3');
@@ -132,7 +164,7 @@ describe('slug', () => {
 
 describe('modelFor', () => {
   it('usa la complejidad del dueño y, sin ella, Opus medio', () => {
-    expect([null, 0, 1, 2, 3].map(modelFor)).toEqual([
+    expect([null, 0, 1, 2, 3].map((c) => modelFor(c))).toEqual([
       'Opus 5.5 · esfuerzo medio',
       'Haiku 5.5',
       'Sonnet 5.5',

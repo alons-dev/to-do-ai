@@ -1,7 +1,7 @@
 // API de la web (sesión con cookie). Solo JSON y del mismo origen: así ninguna otra web puede escribir.
 
 import { z } from 'zod';
-import { commentInput, memberInput, presenceInput, projectInput, projectPatch, sectionInput, taskInput, taskMove, taskPatch } from '../shared/schemas';
+import { archiveDoneInput, commentInput, memberInput, modelsInput, presenceInput, roleInput, projectInput, projectPatch, sectionInput, taskInput, taskMove, taskPatch } from '../shared/schemas';
 import { currentLogin, viewerFor } from './auth';
 import type { Env } from './env';
 import { Forbidden, NotFound, Store } from './store';
@@ -17,7 +17,12 @@ async function body<T extends z.ZodType>(request: Request, schema: T): Promise<z
 type Handler = (args: { store: Store; request: Request; params: string[]; login: string; env: Env; url: URL }) => Promise<Response>;
 
 const routes: [string, RegExp, Handler][] = [
-  ['GET', /^\/api\/me$/, async ({ login, store, env }) => json({ login, owner: store.viewer!.owner, ownerLogin: env.ALLOWED_LOGIN })],
+  // Quién soy y los modelos por complejidad (los ve todo el mundo; solo el dueño los cambia).
+  ['GET', /^\/api\/me$/, async ({ login, store, env }) => json({ login, owner: store.viewer!.owner, ownerLogin: env.ALLOWED_LOGIN, models: await store.models() })],
+  ['PUT', /^\/api\/settings\/models$/, async ({ store, request }) => {
+    await store.setModels(await body(request, modelsInput));
+    return json(await store.models());
+  }],
   // Con ?project=<id>, también quién está ahora en ese proyecto (la web lo consulta cada pocos segundos).
   ['GET', /^\/api\/version$/, async ({ store, url }) => {
     const project = url.searchParams.get('project');
@@ -82,8 +87,17 @@ const routes: [string, RegExp, Handler][] = [
   // Compartir: solo el dueño añade o quita colaboradores.
   ['GET', /^\/api\/projects\/([\w-]+)\/members$/, async ({ store, params }) => json(await store.members(params[0]))],
   ['POST', /^\/api\/projects\/([\w-]+)\/members$/, async ({ store, request, params, env }) => {
-    await store.addMember(params[0], (await body(request, memberInput)).login, env.ALLOWED_LOGIN);
+    const { login, role } = await body(request, memberInput);
+    await store.addMember(params[0], login, role, env.ALLOWED_LOGIN);
     return json({ ok: true }, 201);
+  }],
+  ['PATCH', /^\/api\/projects\/([\w-]+)\/members\/([\w-]+)$/, async ({ store, request, params, env }) => {
+    await store.setRole(params[0], params[1], (await body(request, roleInput)).role, env.ALLOWED_LOGIN);
+    return json({ ok: true });
+  }],
+  // Archivar de una vez lo que está en Listo.
+  ['POST', /^\/api\/projects\/([\w-]+)\/archive-done$/, async ({ store, request, params }) => {
+    return json({ archived: await store.archiveDone(params[0], (await body(request, archiveDoneInput)).sectionId) });
   }],
   ['DELETE', /^\/api\/projects\/([\w-]+)\/members\/([\w-]+)$/, async ({ store, params }) => {
     await store.removeMember(params[0], params[1]);

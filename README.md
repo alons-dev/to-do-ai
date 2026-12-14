@@ -16,7 +16,7 @@ Claude ──OAuth (token)──▶ /mcp       ┘
 ```
 
 - El dueño es la cuenta de GitHub de `ALLOWED_LOGIN` (`wrangler.jsonc`). Además entran las cuentas con las que comparta algún proyecto.
-- **Compartir:** en un proyecto, «👥 Compartir» y el usuario de GitHub de tu amigo. Entra en la misma web con su GitHub, solo ve ese proyecto y puede crear, editar y comentar tareas, también con su propio Claude conectado a la misma URL `/mcp`. No puede borrar el proyecto ni sus categorías. Ves quién está ahora (y si su Claude está trabajando), quién edita cada tarea y, resaltado unos segundos, lo que acaba de cambiar cada uno.
+- **Compartir:** en un proyecto, «👥 Compartir», el usuario de GitHub de tu amigo y su rol. Entra en la misma web con su GitHub y solo ve ese proyecto, también con su propio Claude conectado a la misma URL `/mcp`. Roles: **Propietario** (todo, también borrar el proyecto), **Admin** (todo menos borrarlo; invita y quita hasta admin), **Editor** (crea y cambia tareas, categorías y estados; no borra ni invita) y **Feedback** (lo ve todo; solo propone ideas). Ves quién está ahora (y si su Claude está trabajando), quién edita cada tarea y, resaltado unos segundos, lo que acaba de cambiar cada uno.
 - El conector usa OAuth 2.1: al conectarlo, Claude te manda a TODO-AI, entras con GitHub y confirmas.
 - La web consulta un contador de cambios cada 4 s, así que ves al momento lo que hace el agente.
 - Las tareas se numeran por proyecto (#1, #2…). Si borras una, su número queda libre y lo recibe la siguiente tarea que crees.
@@ -26,7 +26,9 @@ Claude ──OAuth (token)──▶ /mcp       ┘
 
 Las recibe el conector al conectarse (`INSTRUCTIONS` en `src/worker/mcp.ts`):
 
-- **Estados:** Idea → Pendiente → En progreso → Listo → Archivado. Una idea aún no está lista: el agente no la trabaja y tú la pasas a Pendiente (botón «→ Pendiente») cuando lo esté. Si le cuentas una idea, el agente la apunta como idea. Al empezar una tarea, el agente la pone en progreso. Al terminarla, la pasa a Listo y comenta qué hizo. Nunca archiva: eso lo haces tú tras revisarla.
+- **Estados:** Idea → Pendiente → En progreso → Listo → Archivado. Una idea aún no está lista: el agente no la trabaja y tú la pasas a Pendiente (botón «→ Pendiente») cuando lo esté. Si le cuentas una idea, el agente la apunta como idea. Al empezar una tarea, el agente la pone en progreso. Al terminarla, la pasa a Listo y comenta qué hizo. Nunca archiva: eso lo haces tú tras revisarla (en el filtro Listo, «Archivar las N» lo archiva todo de una vez).
+- **Modelos:** en ⚙ (arriba a la derecha) eliges, para cada complejidad, el modelo de Claude y su esfuerzo. El agente lo ve en cada tarea.
+- **Direcciones:** cada proyecto tiene la suya, `https://…/<id>`.
 - **Prioridad (P) y complejidad (C), de 0 a 3:** el agente las pone al crear la tarea. Después solo las cambias tú, cuando quieras.
 - **Modelo según tu complejidad:** sin valor → Opus 5.5 medio · C0 Haiku 5.5 · C1 Sonnet 5.5 · C2 Opus 5.5 alto · C3 Opus 5.5 máximo.
 

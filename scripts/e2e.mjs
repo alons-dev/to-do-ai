@@ -265,8 +265,8 @@ const privado = (await api('POST', '/projects', { name: 'Privado E2E', kind: 'li
 assert.equal((await api('POST', `/projects/${pid}/members`, { login: 'no válido!' })).status, 400);
 assert.equal((await api('POST', `/projects/${pid}/members`, { login: 'alons-dev' })).status, 403, 'el dueño ya tiene acceso');
 assert.equal((await api('POST', `/projects/${pid}/members`, { login: '@Amiga-E2E' })).status, 201);
-assert.deepEqual((await api('GET', `/projects/${pid}/members`)).data, [FRIEND]);
-assert.deepEqual((await api('GET', '/projects')).data.find((p) => p.id === pid).members, [FRIEND]);
+assert.deepEqual((await api('GET', `/projects/${pid}/members`)).data, [{ login: FRIEND, role: 'editor' }], 'sin rol: editor');
+assert.deepEqual((await api('GET', '/projects')).data.find((p) => p.id === pid).members, [{ login: FRIEND, role: 'editor' }]);
 
 step('compartir: sin proyectos compartidos no se entra');
 const ownerJar = new Map(jar);
@@ -294,7 +294,8 @@ assert.ok(seen.some((o) => o.login === FRIEND && o.client === 'web' && o.editing
 const friendView = (await api('GET', '/projects/' + pid)).data;
 const ft = friendView.sections.flatMap((s) => s.tasks).find((x) => x.id === friendTask.id);
 assert.deepEqual([ft.createdLogin, ft.updatedBy, ft.comments[0].login], [FRIEND, FRIEND, FRIEND]);
-assert.deepEqual(friendView.members, [FRIEND]);
+assert.deepEqual(friendView.members, [{ login: FRIEND, role: 'editor' }]);
+assert.equal(friendView.role, 'editor');
 
 step('compartir: el agente de la amiga, con su propio login OAuth');
 const friendCall = await connectMcp();
@@ -305,7 +306,8 @@ assert.equal((await friendCall('get_project', { project: privado })).isError, tr
 assert.equal((await friendCall('create_project', { name: 'Mío', kind: 'life' })).isError, true);
 await friendCall('add_comment', { project: pid, task: friendTask.number, text: 'Hecho por el Claude de la amiga' });
 const friendMd = (await friendCall('get_project', { project: pid })).text;
-assert.match(friendMd, /compartido: @alons-dev, @amiga-e2e/);
+assert.match(friendMd, /compartido: @alons-dev \(dueño\), @amiga-e2e \(editor\)/);
+assert.match(friendMd, /tu rol: editor/);
 assert.match(friendMd, /Claude \(@amiga-e2e\): Hecho por el Claude de la amiga/);
 assert.match(friendMd, /@amiga-e2e: Me pongo con ella/);
 const friendJar = new Map(jar);
@@ -330,6 +332,90 @@ assert.equal(gone.status, 403);
 jar.clear();
 for (const [k, v] of ownerJar) jar.set(k, v);
 assert.equal((await api('DELETE', '/projects/' + privado)).status, 200);
+
+/** Entra como otra cuenta (el dueño recupera su sesión). */
+const asUser = async (login) => {
+  jar.clear();
+  if (login === 'alons-dev') for (const [k, v] of ownerJar) jar.set(k, v);
+  else assert.equal((await http('/auth/login?as=' + login)).status, 302, 'entra ' + login);
+};
+
+step('roles: feedback lo ve todo pero solo propone ideas');
+const rp = (await api('POST', '/projects', { name: 'Roles E2E', kind: 'life' })).data.id;
+const rs = (await api('GET', '/projects/' + rp)).data.sections[0].id;
+const base = (await api('POST', `/sections/${rs}/tasks`, { text: 'Base' })).data;
+for (const [login, role] of [['fb-e2e', 'feedback'], ['admin-e2e', 'admin'], ['prop-e2e', 'owner'], ['ed-e2e', undefined]]) {
+  assert.equal((await api('POST', `/projects/${rp}/members`, { login, role })).status, 201, login);
+}
+await asUser('fb-e2e');
+const fbView = (await api('GET', '/projects/' + rp)).data;
+assert.equal(fbView.role, 'feedback');
+assert.equal(fbView.sections[0].tasks.length, 1, 've las tareas');
+assert.equal((await api('POST', `/sections/${rs}/tasks`, { text: 'Tarea no' })).status, 403);
+assert.equal((await api('POST', `/sections/${rs}/tasks`, { text: 'Idea sí', status: 'idea' })).status, 201);
+assert.equal((await api('PATCH', '/tasks/' + base.id, { status: 'doing' })).status, 403);
+assert.equal((await api('POST', `/tasks/${base.id}/comments`, { text: 'x' })).status, 403);
+assert.equal((await api('POST', `/projects/${rp}/sections`, { name: 'x' })).status, 403);
+assert.equal((await api('POST', `/projects/${rp}/members`, { login: 'otro-e2e' })).status, 403);
+const fbCall = await connectMcp();
+assert.equal((await fbCall('add_task', { project: rp, text: 'Tarea del agente', p: 1, c: 1 })).isError, true);
+assert.match((await fbCall('add_task', { project: rp, text: 'Idea del agente', status: 'idea', p: 1, c: 1 })).text, /Added idea/);
+assert.match((await fbCall('get_project', { project: rp })).text, /tu rol: feedback/);
+
+step('roles: editor crea categorías y cambia estados, pero no borra ni invita');
+await asUser('ed-e2e');
+const edSection = (await api('POST', `/projects/${rp}/sections`, { name: 'Del editor' })).data.id;
+assert.equal((await api('PATCH', '/sections/' + edSection, { name: 'Del editor bis' })).status, 200);
+assert.equal((await api('DELETE', '/sections/' + edSection)).status, 403);
+assert.equal((await api('PATCH', '/tasks/' + base.id, { status: 'done' })).status, 200);
+assert.equal((await api('DELETE', '/tasks/' + base.id)).status, 403);
+assert.equal((await api('POST', `/projects/${rp}/members`, { login: 'otro-e2e' })).status, 403);
+assert.equal((await api('PATCH', '/projects/' + rp, { name: 'No' })).status, 403);
+
+step('Listo: archivar todo de una vez');
+const done2 = (await api('POST', `/sections/${edSection}/tasks`, { text: 'Otra lista', status: 'done' })).data;
+assert.deepEqual((await api('POST', `/projects/${rp}/archive-done`, { sectionId: edSection })).data, { archived: 1 }, 'solo esa categoría');
+assert.deepEqual((await api('POST', `/projects/${rp}/archive-done`, {})).data, { archived: 1 }, 'el resto del proyecto');
+const archivedNow = (await api('GET', '/projects/' + rp)).data.sections.flatMap((s) => s.tasks).filter((t) => [base.id, done2.id].includes(t.id));
+assert.deepEqual(archivedNow.map((t) => t.status), ['archived', 'archived']);
+assert.equal((await api('POST', `/projects/${privado}/archive-done`, {})).status, 404, 'no compartido');
+
+step('roles: admin gestiona todo menos borrar el proyecto');
+await asUser('admin-e2e');
+assert.equal((await api('PATCH', '/projects/' + rp, { name: 'Roles E2E bis' })).status, 200);
+assert.equal((await api('DELETE', '/sections/' + edSection)).status, 200);
+assert.equal((await api('POST', `/projects/${rp}/members`, { login: 'nuevo-e2e', role: 'admin' })).status, 201);
+assert.equal((await api('POST', `/projects/${rp}/members`, { login: 'nuevo2-e2e', role: 'owner' })).status, 403, 'no da propietario');
+assert.equal((await api('PATCH', `/projects/${rp}/members/prop-e2e`, { role: 'editor' })).status, 403, 'no toca a un propietario');
+assert.equal((await api('DELETE', `/projects/${rp}/members/prop-e2e`)).status, 403);
+assert.equal((await api('PATCH', `/projects/${rp}/members/fb-e2e`, { role: 'editor' })).status, 200);
+assert.equal((await api('DELETE', `/projects/${rp}/members/nuevo-e2e`)).status, 200);
+assert.equal((await api('DELETE', '/projects/' + rp)).status, 403);
+
+step('roles: un propietario invitado puede borrar el proyecto');
+await asUser('prop-e2e');
+assert.equal((await api('POST', `/projects/${rp}/members`, { login: 'nuevo2-e2e', role: 'owner' })).status, 201);
+assert.equal((await api('POST', '/projects', { name: 'Propio' })).status, 403, 'crear proyectos: solo el dueño');
+assert.equal((await api('DELETE', '/projects/' + rp)).status, 200);
+await asUser('alons-dev');
+
+step('modelos por complejidad: el dueño los cambia y el agente los usa');
+const me0 = (await api('GET', '/me')).data;
+assert.deepEqual(me0.models['2'], { model: 'claude-opus-5-5', effort: 'high' });
+const models = { ...me0.models, '2': { model: 'claude-sonnet-5-5', effort: 'max' } };
+assert.equal((await api('PUT', '/settings/models', { ...models, '2': { model: 'gpt-4', effort: null } })).status, 400);
+assert.equal((await api('PUT', '/settings/models', models)).status, 200);
+await call('add_task', { project: pid, text: 'Compleja', p: 1, c: 2 });
+assert.match((await call('get_project', { project: pid })).text, /modelo: Sonnet 5.5 · esfuerzo máximo/);
+const ownerMcp = await connectMcp();
+assert.match((await ownerMcp('get_project', { project: pid })).text, /modelo: Sonnet 5.5 · esfuerzo máximo/);
+assert.equal((await api('PUT', '/settings/models', me0.models)).status, 200);
+
+step('direcciones limpias: /<id> sirve la web');
+const page = await fetch(BASE + '/' + pid);
+assert.equal(page.status, 200);
+assert.match(await page.text(), /id="projects"/);
+assert.equal((await fetch(BASE + '/api/nada')).status, 401, 'la API sigue siendo la API');
 
 step('token caducado o falso: 401');
 assert.equal((await fetch(BASE + '/mcp', { method: 'POST', headers: { Authorization: 'Bearer nope' } })).status, 401);
