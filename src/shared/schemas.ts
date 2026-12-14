@@ -1,7 +1,7 @@
 // Validación de lo que llega a la API (solo el servidor: zod no entra en la web).
 
 import { z } from 'zod';
-import { STATUSES } from './model';
+import { GITHUB_LOGIN, STATUSES } from './model';
 
 export const level = z.number().int().min(0).max(3).nullable();
 export const text = (max: number) => z.string().trim().min(1).max(max);
@@ -41,3 +41,14 @@ export const taskMove = z.object({
   anchor: z.object({ id: z.number().int().positive(), place: z.enum(['before', 'after']) }).optional(),
 });
 export const commentInput = z.object({ text: text(10000) });
+
+/** Compartir un proyecto con un usuario de GitHub (se acepta con @ o como enlace a su perfil). */
+export const memberInput = z.object({
+  login: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/^https?:\/\/github\.com\//i, '').replace(/^@/, '').replace(/\/+$/, ''))
+    .pipe(z.string().regex(GITHUB_LOGIN, 'Usuario de GitHub no válido')),
+});
+/** Presencia: la tarea que se está editando (id interno), si hay alguna. */
+export const presenceInput = z.object({ editing: z.number().int().positive().nullable().optional() });

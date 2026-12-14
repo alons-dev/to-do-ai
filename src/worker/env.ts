@@ -2,7 +2,7 @@ export interface Env {
   DB: D1Database;
   OAUTH_KV: KVNamespace;
   ASSETS: Fetcher;
-  /** Única cuenta de GitHub con acceso. */
+  /** El dueño: ve y gestiona todo. Los demás solo entran a los proyectos que les comparte. */
   ALLOWED_LOGIN: string;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;

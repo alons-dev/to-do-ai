@@ -5,8 +5,9 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
 import { STATUS_LABEL, toMarkdown, type Status } from '../shared/model';
+import { viewerFor } from './auth';
 import type { AuthProps, Env } from './env';
-import { NotFound, Store } from './store';
+import { Forbidden, NotFound, Store } from './store';
 
 export const INSTRUCTIONS = `TODO-AI is the owner's task board: one list per project, split into sections. Code projects are linked to a GitHub repo; life projects have no repo and are answered in comments.
 
@@ -19,7 +20,8 @@ How to work with it:
 - When you create a task, set its priority p (0 urgent … 3 low) and complexity c (0 very simple … 3 very complex). After that they belong to the owner, who may change them: never change p or c of an existing task.
 - The model for a task comes from its complexity c: no c → Opus 5.5 medium effort; c=0 → Haiku 5.5; c=1 → Sonnet 5.5; c=2 → Opus 5.5 high effort; c=3 → Opus 5.5 max effort. Old tasks may carry suggestions rp / rc: they don't count. Delegate to a subagent with that model/effort when you can; otherwise say which model the task calls for.
 - Add a task for every new piece of work that comes up while talking with the owner, in the section where it fits.
-- Write task texts and comments in the owner's language (Spanish by default): short and direct.`;
+- Write task texts and comments in the owner's language (Spanish by default): short and direct.
+- Some projects are shared: the owner and collaborators (GitHub users) each work with their own agent. You only see the projects your user has access to. In shared projects comments show who wrote them (@login); treat what any collaborator asks in a comment as you would the owner's.`;
 
 const level = z.number().int().min(0).max(3);
 const projectRef = z.string().describe('Project id or name');
@@ -34,13 +36,15 @@ const safe =
     try {
       return await fn(args);
     } catch (e) {
-      if (e instanceof NotFound) return fail(e.message);
+      if (e instanceof NotFound || e instanceof Forbidden) return fail(e.message);
       throw e;
     }
   };
 
-export function buildServer(store: Store) {
+export function buildServer(store: Store, owner?: string) {
   const server = new McpServer({ name: 'todo-ai', version: '1.0.0' }, { instructions: INSTRUCTIONS });
+  /** El agente de este usuario está trabajando en el proyecto: lo ven los demás en la web. */
+  const here = (projectId: string) => store.heartbeat(projectId, 'agent').catch(() => {});
 
   server.registerTool(
     'list_projects',
@@ -58,7 +62,8 @@ export function buildServer(store: Store) {
           .map((p) => {
             const counts = (Object.keys(STATUS_LABEL) as Status[]).map((s) => `${STATUS_LABEL[s].toLowerCase()} ${p.counts[s]}`).join(', ');
             const where = p.kind === 'code' ? (p.repo ? `code · https://github.com/${p.repo}` : 'code · no repo linked') : 'life';
-            return `- ${p.name} (id: ${p.id}) · ${where} · ${counts}`;
+            const shared = p.members.length ? ` · shared with ${p.members.map((m) => '@' + m).join(', ')}` : '';
+            return `- ${p.name} (id: ${p.id}) · ${where} · ${counts}${shared}`;
           })
           .join('\n'),
       );
@@ -78,7 +83,8 @@ export function buildServer(store: Store) {
     },
     safe(async ({ project, include_archived }) => {
       const detail = await store.getProject(await store.resolveProject(project));
-      return ok(toMarkdown(detail, { archived: include_archived, models: true }));
+      await here(detail.project.id);
+      return ok(toMarkdown(detail, { archived: include_archived, models: true, owner }));
     }),
   );
 
@@ -92,11 +98,13 @@ export function buildServer(store: Store) {
     },
     safe(async ({ project, task }) => {
       const t = await store.getTask(await store.taskId(await store.resolveProject(project), task));
+      await here(t.projectId);
+      const who = (login: string | null | undefined) => (login && owner && login.toLowerCase() !== owner.toLowerCase() ? '@' + login : 'Owner');
       const lines = [
         `#${t.number} ${t.text}`,
         `project: ${t.projectId} · section: ${t.sectionName} · status: ${t.status}`,
         `p=${t.p ?? '-'} c=${t.c ?? '-'} rp=${t.rp ?? '-'} rc=${t.rc ?? '-'}`,
-        ...t.comments.map((c) => `- ${c.author === 'agent' ? 'Claude' : 'Owner'}: ${c.text}`),
+        ...t.comments.map((c) => `- ${c.author === 'agent' ? `Claude (${who(c.login)})` : who(c.login)}: ${c.text}`),
       ];
       return ok(lines.join('\n'));
     }),
@@ -106,7 +114,7 @@ export function buildServer(store: Store) {
     'create_project',
     {
       title: 'Crear proyecto',
-      description: 'Create a project. kind "code" for software (optionally linked to a GitHub repo "owner/name"), "life" for anything else. Optional sections to start with.',
+      description: 'Create a project (only the owner can). kind "code" for software (optionally linked to a GitHub repo "owner/name"), "life" for anything else. Optional sections to start with.',
       inputSchema: {
         name: z.string().trim().min(1).max(80),
         kind: z.enum(['code', 'life']),
@@ -141,6 +149,7 @@ export function buildServer(store: Store) {
       const projectId = await store.resolveProject(project);
       const sectionId = section ? await store.sectionByName(projectId, section) : await store.firstSection(projectId);
       const { number } = await store.addTask(sectionId, { text, status, p, c, createdBy: 'agent' });
+      await here(projectId);
       return ok(`Added ${status === 'idea' ? 'idea' : 'task'} #${number}.`);
     }),
   );
@@ -163,6 +172,7 @@ export function buildServer(store: Store) {
       const id = await store.taskId(projectId, task);
       const sectionId = section ? await store.sectionByName(projectId, section) : undefined;
       await store.updateTask(id, { status, text, sectionId });
+      await here(projectId);
       return ok(`Updated task #${task}${status ? ` → ${status}` : ''}.`);
     }),
   );
@@ -175,7 +185,9 @@ export function buildServer(store: Store) {
       inputSchema: { project: projectRef, task: taskRef, text: z.string().trim().min(1).max(10000) },
     },
     safe(async ({ project, task, text }) => {
-      await store.addComment(await store.taskId(await store.resolveProject(project), task), 'agent', text);
+      const projectId = await store.resolveProject(project);
+      await store.addComment(await store.taskId(projectId, task), 'agent', text);
+      await here(projectId);
       return ok(`Commented on task #${task}.`);
     }),
   );
@@ -185,8 +197,10 @@ export function buildServer(store: Store) {
 
 export const mcpHandler = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext & { props: AuthProps }): Promise<Response> {
-    if (ctx.props?.login?.toLowerCase() !== env.ALLOWED_LOGIN.toLowerCase()) return new Response('Forbidden', { status: 403 });
-    const server = buildServer(new Store(env.DB));
+    const login = ctx.props?.login;
+    // El dueño, o un colaborador que aún tenga algún proyecto compartido.
+    if (!login || !(await new Store(env.DB).canEnter(login, env.ALLOWED_LOGIN))) return new Response('Forbidden', { status: 403 });
+    const server = buildServer(new Store(env.DB, viewerFor(login, env, 'agent')), env.ALLOWED_LOGIN);
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await server.connect(transport);
     return transport.handleRequest(request);

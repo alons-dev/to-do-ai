@@ -15,7 +15,8 @@ Tú (web / móvil) ──cookie──▶ /api/*  ┐
 Claude ──OAuth (token)──▶ /mcp       ┘
 ```
 
-- Solo entra la cuenta de GitHub de `ALLOWED_LOGIN` (`wrangler.jsonc`).
+- El dueño es la cuenta de GitHub de `ALLOWED_LOGIN` (`wrangler.jsonc`). Además entran las cuentas con las que comparta algún proyecto.
+- **Compartir:** en un proyecto, «👥 Compartir» y el usuario de GitHub de tu amigo. Entra en la misma web con su GitHub, solo ve ese proyecto y puede crear, editar y comentar tareas, también con su propio Claude conectado a la misma URL `/mcp`. No puede borrar el proyecto ni sus categorías. Ves quién está ahora (y si su Claude está trabajando), quién edita cada tarea y, resaltado unos segundos, lo que acaba de cambiar cada uno.
 - El conector usa OAuth 2.1: al conectarlo, Claude te manda a TODO-AI, entras con GitHub y confirmas.
 - La web consulta un contador de cambios cada 4 s, así que ves al momento lo que hace el agente.
 - Las tareas se numeran por proyecto (#1, #2…). Si borras una, su número queda libre y lo recibe la siguiente tarea que crees.
