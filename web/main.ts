@@ -40,6 +40,8 @@ import {
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const has = (v: number | null | undefined): v is number => v !== null && v !== undefined;
 const isOpen = (t: Task) => t.status === 'todo' || t.status === 'doing';
+/** En «Todas»: lo abierto y las ideas. */
+const inAll = (t: Task) => isOpen(t) || t.status === 'idea';
 
 let projectId: string | null = null; // null = portada con los proyectos
 let projects: ProjectSummary[] = [];
@@ -936,11 +938,11 @@ function render() {
   $('bar').replaceChildren(...progressBar(counts));
   renderTools();
 
-  // Categorías: en «Todas», todas con sus tareas abiertas; en cada estado, las que tienen alguna tarea
+  // Categorías: en «Todas», todas con sus tareas abiertas y sus ideas; en cada estado, las que tienen alguna tarea
   // de ese estado. Una vacía (sin tareas, o solo archivadas) sale también en el estado en el que se creó,
   // para poder llenarla desde ahí. Se edita todo en cualquier filtro.
   const shown = (section: Section) =>
-    section.tasks.filter((t) => (filter === null ? isOpen(t) : t.status === filter) && matches(t)).sort(SORTS[view.sort][1]);
+    section.tasks.filter((t) => (filter === null ? inAll(t) : t.status === filter) && matches(t)).sort(SORTS[view.sort][1]);
   const isEmpty = (section: Section) => section.tasks.every((t) => t.status === 'archived');
   const narrowed = filter !== null || activeFilters() > 0;
   const visible = d.sections.filter((s) => !narrowed || shown(s).length || (filter !== null && s.status === filter && isEmpty(s)));
@@ -967,7 +969,7 @@ function render() {
       const ideaCount = section.tasks.filter((t) => t.status === 'idea').length;
       const count =
         filter === null
-          ? tasks.length + ' abiertas' + (doneCount ? ' · ' + doneCount + ' por revisar' : '') + (ideaCount ? ' · ' + ideaCount + (ideaCount === 1 ? ' idea' : ' ideas') : '')
+          ? tasks.filter(isOpen).length + ' abiertas' + (doneCount ? ' · ' + doneCount + ' por revisar' : '') + (ideaCount ? ' · ' + ideaCount + (ideaCount === 1 ? ' idea' : ' ideas') : '')
           : tasks.length + (tasks.length === 1 ? ' tarea' : ' tareas');
       const isFolded = folded.has(section.id);
       const toggle = () => {
@@ -1005,7 +1007,7 @@ function render() {
           'ul',
           {},
           tasks.map(taskItem),
-          draft?.sectionId === section.id ? draftItem(draft) : tasks.length ? null : el('li', { class: 'empty' }, filter === null ? 'Sin tareas abiertas.' : 'Sin tareas todavía.'),
+          draft?.sectionId === section.id ? draftItem(draft) : tasks.length ? null : el('li', { class: 'empty' }, filter === null ? 'Sin tareas abiertas ni ideas.' : 'Sin tareas todavía.'),
         ),
         draft?.sectionId === section.id ? null : addTaskRow(section, allowed('edit') ? filter ?? 'todo' : 'idea'),
       );
