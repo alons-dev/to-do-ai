@@ -7,3 +7,6 @@ dist/
 .env*
 # Local database backups (may contain personal data)
 backup-*.sql
+
+# Original artwork, kept locally only.
+images/
