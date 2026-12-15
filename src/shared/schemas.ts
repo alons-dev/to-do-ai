@@ -20,6 +20,8 @@ export const projectInput = z.object({
 export const projectPatch = projectInput.partial();
 
 export const sectionInput = z.object({ name: text(80) });
+/** Al crear una categoría, el estado del filtro en el que estaba la web (sin él, «Todas»). */
+export const newSectionInput = sectionInput.extend({ status: z.enum(STATUSES).nullable().optional() });
 
 /** Lo que el dueño puede cambiar de una tarea desde la web. */
 export const taskInput = z.object({

@@ -189,7 +189,7 @@ export class Store {
     const role = await this.check(id);
     const [project, sections, tasks, comments, members] = await this.db.batch([
       this.db.prepare('SELECT * FROM projects WHERE id = ?').bind(id),
-      this.db.prepare('SELECT id, name, position FROM sections WHERE project_id = ? ORDER BY position, id').bind(id),
+      this.db.prepare('SELECT id, name, position, status FROM sections WHERE project_id = ? ORDER BY position, id').bind(id),
       this.db.prepare('SELECT * FROM tasks WHERE project_id = ? ORDER BY id').bind(id),
       this.db
         .prepare('SELECT c.* FROM comments c JOIN tasks t ON t.id = c.task_id WHERE t.project_id = ? ORDER BY c.id')
@@ -269,16 +269,16 @@ export class Store {
 
   // ── Categorías ──
 
-  async addSection(projectId: string, name: string): Promise<number> {
+  async addSection(projectId: string, name: string, status: Status | null = null): Promise<number> {
     await this.need(projectId, 'edit');
     const now = Date.now();
     const [res] = await this.db.batch([
       this.db
         .prepare(
-          `INSERT INTO sections (project_id, name, position)
-           VALUES (?1, ?2, (SELECT COALESCE(MAX(position), 0) + 1 FROM sections WHERE project_id = ?1)) RETURNING id`,
+          `INSERT INTO sections (project_id, name, position, status)
+           VALUES (?1, ?2, (SELECT COALESCE(MAX(position), 0) + 1 FROM sections WHERE project_id = ?1), ?3) RETURNING id`,
         )
-        .bind(projectId, name),
+        .bind(projectId, name, status),
       this.touch(projectId, now),
       this.bump(),
     ]);

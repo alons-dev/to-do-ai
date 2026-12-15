@@ -139,6 +139,8 @@ export interface Section {
   id: number;
   name: string;
   position: number;
+  /** Estado del filtro en el que se creó desde la web: vacía, se ve ahí y en «Todas». */
+  status: Status | null;
   tasks: Task[];
 }
 

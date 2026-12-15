@@ -1,7 +1,7 @@
 // API de la web (sesión con cookie). Solo JSON y del mismo origen: así ninguna otra web puede escribir.
 
 import { z } from 'zod';
-import { archiveDoneInput, commentInput, memberInput, modelsInput, presenceInput, roleInput, projectInput, projectPatch, sectionInput, taskInput, taskMove, taskPatch } from '../shared/schemas';
+import { archiveDoneInput, commentInput, memberInput, modelsInput, presenceInput, roleInput, projectInput, projectPatch, newSectionInput, sectionInput, taskInput, taskMove, taskPatch } from '../shared/schemas';
 import { currentLogin, viewerFor } from './auth';
 import type { Env } from './env';
 import { Forbidden, NotFound, Store } from './store';
@@ -45,7 +45,8 @@ const routes: [string, RegExp, Handler][] = [
 
   ['POST', /^\/api\/projects\/([\w-]+)\/sections$/, async ({ store, request, params }) => {
     await store.getProject(params[0]);
-    return json({ id: await store.addSection(params[0], (await body(request, sectionInput)).name) }, 201);
+    const { name, status } = await body(request, newSectionInput);
+    return json({ id: await store.addSection(params[0], name, status ?? null) }, 201);
   }],
   ['PATCH', /^\/api\/sections\/(\d+)$/, async ({ store, request, params }) => {
     await store.renameSection(Number(params[0]), (await body(request, sectionInput)).name);

@@ -46,6 +46,7 @@ describe('toMarkdown', () => {
       {
         id: 1,
         name: 'Riego',
+        status: null,
         position: 1,
         tasks: [
           { id: 103, number: 3, sectionId: 1, text: '¿Cada cuánto riego?', status: 'todo', p: null, c: 0, rp: 2, rc: null, createdBy: 'user', createdAt: 0, updatedAt: 0, comments: [{ id: 1, author: 'agent', text: 'Cada 2 días\nen verano', createdAt: 0 }] },
@@ -86,6 +87,7 @@ describe('proyectos compartidos', () => {
         {
           id: 1,
           name: 'Tareas',
+          status: null,
           position: 1,
           tasks: [
             {

@@ -937,13 +937,13 @@ function render() {
   renderTools();
 
   // Categorías: en «Todas», todas con sus tareas abiertas; en cada estado, las que tienen alguna tarea
-  // de ese estado. Las vacías (sin tareas, o solo archivadas) salen en todos los estados, para poder
-  // llenarlas desde donde se crearon; con búsqueda o filtros de etiquetas, no. Se edita todo en cualquier filtro.
+  // de ese estado. Una vacía (sin tareas, o solo archivadas) sale también en el estado en el que se creó,
+  // para poder llenarla desde ahí. Se edita todo en cualquier filtro.
   const shown = (section: Section) =>
     section.tasks.filter((t) => (filter === null ? isOpen(t) : t.status === filter) && matches(t)).sort(SORTS[view.sort][1]);
   const isEmpty = (section: Section) => section.tasks.every((t) => t.status === 'archived');
   const narrowed = filter !== null || activeFilters() > 0;
-  const visible = d.sections.filter((s) => !narrowed || shown(s).length || (!activeFilters() && isEmpty(s)));
+  const visible = d.sections.filter((s) => !narrowed || shown(s).length || (filter !== null && s.status === filter && isEmpty(s)));
   const sectionsBox = $('sections');
   const edit = allowed('edit');
   $('new-section').hidden = !edit;
@@ -1062,7 +1062,7 @@ $('new-section').addEventListener('click', () => {
     done = true;
     const name = input.value.trim();
     input.replaceWith(button);
-    if (ok && name && projectId) change('POST', `/projects/${projectId}/sections`, { name });
+    if (ok && name && projectId) change('POST', `/projects/${projectId}/sections`, { name, status: filter });
   };
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.isComposing) finish(true);
