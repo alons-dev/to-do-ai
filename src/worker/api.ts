@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { archiveDoneInput, commentInput, memberInput, modelsInput, presenceInput, roleInput, projectInput, projectPatch, newSectionInput, sectionInput, taskInput, taskMove, taskPatch } from '../shared/schemas';
 import { currentLogin, viewerFor } from './auth';
-import type { Env } from './env';
+import { ownerLogin, type Env } from './env';
 import { Forbidden, NotFound, Store } from './store';
 
 const json = (body: unknown, status = 200) =>
@@ -18,7 +18,7 @@ type Handler = (args: { store: Store; request: Request; params: string[]; login:
 
 const routes: [string, RegExp, Handler][] = [
   // Who I am and the models by complexity (everyone sees them; only the owner changes them).
-  ['GET', /^\/api\/me$/, async ({ login, store, env }) => json({ login, owner: store.viewer!.owner, ownerLogin: env.ALLOWED_LOGIN, models: await store.models() })],
+  ['GET', /^\/api\/me$/, async ({ login, store, env }) => json({ login, owner: store.viewer!.owner, ownerLogin: ownerLogin(env), models: await store.models() })],
   ['PUT', /^\/api\/settings\/models$/, async ({ store, request }) => {
     await store.setModels(await body(request, modelsInput));
     return json(await store.models());
@@ -93,11 +93,11 @@ const routes: [string, RegExp, Handler][] = [
   ['GET', /^\/api\/projects\/([\w-]+)\/members$/, async ({ store, params }) => json(await store.members(params[0]))],
   ['POST', /^\/api\/projects\/([\w-]+)\/members$/, async ({ store, request, params, env }) => {
     const { login, role } = await body(request, memberInput);
-    await store.addMember(params[0], login, role, env.ALLOWED_LOGIN);
+    await store.addMember(params[0], login, role, ownerLogin(env));
     return json({ ok: true }, 201);
   }],
   ['PATCH', /^\/api\/projects\/([\w-]+)\/members\/([\w-]+)$/, async ({ store, request, params, env }) => {
-    await store.setRole(params[0], params[1], (await body(request, roleInput)).role, env.ALLOWED_LOGIN);
+    await store.setRole(params[0], params[1], (await body(request, roleInput)).role, ownerLogin(env));
     return json({ ok: true });
   }],
   ['DELETE', /^\/api\/projects\/([\w-]+)\/members\/([\w-]+)$/, async ({ store, params }) => {

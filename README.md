@@ -36,9 +36,30 @@ I wanted one place for my to-dos that I could also hand to an AI agent. Not a ch
   <img src="docs/images/mobile.png" alt="The board on a phone" width="140">
 </p>
 
+## Get your own TODO-AI
+
+[![Deploy my own TODOAI](https://img.shields.io/badge/Deploy_my_own-TODOAI-7a30fc?style=for-the-badge)](https://deploy.workers.cloudflare.com/?url=https://github.com/alons-dev/to-do-ai)
+
+Everyone runs their own copy, with their own free Cloudflare and GitHub accounts. Nobody else can see or touch your tasks, and your copy never touches anyone else's.
+
+The button does it all for you:
+
+- It copies this repository to your GitHub account, like an automatic fork. The original repository stays untouched.
+- It publishes that copy on your Cloudflare account, with its own database and its own web address.
+- The first time you open it, one click creates your "Sign in with GitHub", on your account.
+
+Step by step:
+
+1. Click **Deploy my own TODOAI**. Sign in to Cloudflare (or create a free account) and connect your GitHub account when asked.
+2. When it asks for **OWNER_LOGIN**, type your GitHub username. Then confirm the deploy and wait a minute or two.
+3. Open the address it gives you (something like `https://todo-ai.<you>.workers.dev`). Click **Create GitHub sign-in**, then **Create GitHub App** on GitHub.
+4. Sign in. Done: it's yours, and you can install it on your devices.
+
+Prefer to do it by hand? Fork the repo and follow the [manual setup guide](docs/DEPLOY.md).
+
 ## Use it
 
-Open your TODO-AI address and **sign in with GitHub**. That's it: create a project and start adding tasks.
+Open your TODO-AI address and **sign in with GitHub**. Create a project and start adding tasks.
 
 **Install it as an app** (optional, it works the same in the browser):
 
@@ -67,27 +88,6 @@ Now just ask:
 > *"Look at the repo and suggest some ideas for the TODO-AI project."*
 
 Claude follows a few simple rules: it only works on tasks marked **To do**, never archives anything (you review the **Done** ones), and asks in a comment when it needs something from you.
-
-## Set up your own
-
-You need a free [Cloudflare](https://dash.cloudflare.com/sign-up) account and a [GitHub](https://github.com) account. It takes about ten minutes.
-
-1. **Get the code.** Fork this repo, then in [`wrangler.jsonc`](wrangler.jsonc) set `ALLOWED_LOGIN` to your GitHub username and delete the two `id` lines (`database_id` and the KV `id`).
-2. **Publish it.**
-   ```bash
-   npm install
-   npx wrangler login
-   npm run deploy
-   ```
-   At the end you get your address, like `https://todo-ai.<you>.workers.dev`.
-3. **Turn on GitHub sign-in.** Create a [GitHub OAuth App](https://github.com/settings/applications/new) with that address as the homepage and `<your address>/auth/callback` as the callback URL. Then save its keys:
-   ```bash
-   npx wrangler secret put GITHUB_CLIENT_ID
-   npx wrangler secret put GITHUB_CLIENT_SECRET
-   ```
-4. **Open your address**, sign in, and install it on your devices.
-
-Want every push to deploy itself, or to import an old Markdown to-do list? See the [full setup guide](docs/DEPLOY.md).
 
 ## For developers
 

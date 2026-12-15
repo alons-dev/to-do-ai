@@ -20,31 +20,33 @@
 			"/api/*",
 			"/auth/*",
 			"/authorize",
+			"/setup",
+			"/setup/*",
 			"/oauth/*",
 			"/mcp",
 			"/mcp/*",
 			"/.well-known/*"
 		]
 	},
-	// Ids created by the first `wrangler deploy` (not secrets).
+	// No resource ids here: each copy gets its own database and KV namespace, created on its first deploy.
+	// The original instance adds its ids in CI (.github/workflows/ci.yml).
 	"d1_databases": [
 		{
 			"binding": "DB",
 			"database_name": "todo-ai",
-			"migrations_dir": "migrations",
-			"database_id": "778fe9bc-55e6-4b20-8372-3a3137d9077c"
+			"migrations_dir": "migrations"
 		}
 	],
 	"kv_namespaces": [
 		{
-			"binding": "OAUTH_KV",
-			"id": "25e15d5d86fa48d1ab1c8db4e65fe605"
+			"binding": "OAUTH_KV"
 		}
 	],
-	"vars": {
-		// The only GitHub account that can sign in.
-		"ALLOWED_LOGIN": "alons-dev"
-	},
+	// The migrations are bundled as text: the Worker applies any pending one when it starts (src/worker/migrate.ts).
+	"rules": [
+		{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }
+	],
+	// The owner (OWNER_LOGIN) is a secret: `wrangler secret put OWNER_LOGIN`, or asked by the deploy button.
 	"observability": {
 		"enabled": true
 	}

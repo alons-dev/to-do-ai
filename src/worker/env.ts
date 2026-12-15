@@ -2,13 +2,19 @@ export interface Env {
   DB: D1Database;
   OAUTH_KV: KVNamespace;
   ASSETS: Fetcher;
-  /** The owner: sees and manages everything. Others only access the projects shared with them. */
-  ALLOWED_LOGIN: string;
+  /** The owner's GitHub username: sees and manages everything. Others only access the projects shared with them. */
+  OWNER_LOGIN?: string;
+  /** Older name of OWNER_LOGIN, still read. */
+  ALLOWED_LOGIN?: string;
+  /** GitHub sign-in keys set as secrets. Without them, the keys saved by the setup page (/setup) are used. */
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
   /** Local only (.dev.vars): signs in without GitHub when the web is opened on localhost. */
   DEV_LOGIN?: string;
 }
+
+/** The owner's GitHub username, or '' when it is not configured yet. */
+export const ownerLogin = (env: Env) => (env.OWNER_LOGIN || env.ALLOWED_LOGIN || '').trim();
 
 /** What the connector login stores and each call to /mcp receives. */
 export interface AuthProps {

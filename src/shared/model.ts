@@ -190,7 +190,7 @@ export const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$
 export const emptyCounts = (): Counts => ({ idea: 0, todo: 0, doing: 0, done: 0, archived: 0 });
 
 /** App routes: a project cannot have these ids (its list lives at /<id>). */
-export const RESERVED_IDS = ['api', 'auth', 'authorize', 'oauth', 'mcp', 'assets', 'index', 'icon', 'favicon', 'robots', 'manifest'];
+export const RESERVED_IDS = ['api', 'auth', 'authorize', 'setup', 'oauth', 'mcp', 'assets', 'index', 'icon', 'favicon', 'robots', 'manifest'];
 
 /** Readable id from the name, without repeating existing ones. */
 export function slug(name: string, taken: Iterable<string>): string {

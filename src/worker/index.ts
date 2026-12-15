@@ -6,6 +6,8 @@ import { handleAuth } from './auth';
 import { handleAuthorize, SCOPE } from './authorize';
 import type { Env } from './env';
 import { mcpHandler } from './mcp';
+import { ensureSchema } from './migrate';
+import { handleSetup } from './setup';
 
 const DAY = 24 * 3600;
 
@@ -41,6 +43,7 @@ const app: ExportedHandler<Env> = {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) return handleApi(request, env, url);
     if (url.pathname.startsWith('/auth/')) return handleAuth(request, env, url);
+    if (url.pathname === '/setup' || url.pathname.startsWith('/setup/')) return handleSetup(request, env, url);
     // env.OAUTH_PROVIDER is not used: the library sets it once per instance and here each origin has its own resource.
     if (url.pathname === '/authorize') return handleAuthorize(request, env, url, getOAuthApi(optionsFor(url.origin), env));
     return env.ASSETS.fetch(request);
@@ -48,7 +51,8 @@ const app: ExportedHandler<Env> = {
 };
 
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    await ensureSchema(env.DB);
     const origin = new URL(request.url).origin;
     let provider = providers.get(origin);
     if (!provider) providers.set(origin, (provider = new OAuthProvider<Env>(optionsFor(origin))));

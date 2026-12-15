@@ -32,9 +32,9 @@
   },
   "type": "module",
   "scripts": {
-    "dev": "wrangler d1 migrations apply todo-ai --local && wrangler dev",
+    "dev": "wrangler dev",
     "build:web": "vite build",
-    "deploy": "wrangler d1 migrations apply todo-ai --remote && wrangler deploy",
+    "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json",
     "test": "vitest run",
     "test:e2e": "node scripts/e2e.mjs",
@@ -51,5 +51,12 @@
     "vite": "^8.3.5",
     "vitest": "^5.0.5",
     "wrangler": "^4.156.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "OWNER_LOGIN": {
+        "description": "Your GitHub username (for example, octocat). This account owns your TODO-AI: only you and the people you share projects with can sign in."
+      }
+    }
   }
 }

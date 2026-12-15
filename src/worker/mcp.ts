@@ -6,7 +6,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { z } from 'zod';
 import { COMPLEXITY_KEYS, DEFAULT_MODELS, modelLabelEn, STATUS_LABEL, toMarkdown, type ModelMap, type Status } from '../shared/model';
 import { viewerFor } from './auth';
-import type { AuthProps, Env } from './env';
+import { ownerLogin, type AuthProps, type Env } from './env';
 import { Forbidden, NotFound, Store } from './store';
 
 /** Connector instructions, with the model the owner picked for each complexity. */
@@ -208,9 +208,9 @@ export const mcpHandler = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext & { props: AuthProps }): Promise<Response> {
     const login = ctx.props?.login;
     // The owner, or a collaborator who still has a shared project.
-    if (!login || !(await new Store(env.DB).canEnter(login, env.ALLOWED_LOGIN))) return new Response('Forbidden', { status: 403 });
+    if (!login || !(await new Store(env.DB).canEnter(login, ownerLogin(env)))) return new Response('Forbidden', { status: 403 });
     const store = new Store(env.DB, viewerFor(login, env, 'agent'));
-    const server = buildServer(store, env.ALLOWED_LOGIN, await store.models());
+    const server = buildServer(store, ownerLogin(env), await store.models());
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await server.connect(transport);
     return transport.handleRequest(request);

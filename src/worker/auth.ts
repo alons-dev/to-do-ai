@@ -2,7 +2,8 @@
 // the session is an HttpOnly cookie with a random token whose hash lives in D1.
 
 import { GITHUB_LOGIN } from '../shared/model';
-import { escape, page, type Env } from './env';
+import { escape, ownerLogin, page, type Env } from './env';
+import { githubKeys } from './setup';
 import { Store, type Viewer } from './store';
 
 const SESSION_COOKIE = '__Host-todo_session';
@@ -44,10 +45,10 @@ export async function currentLogin(request: Request, env: Env): Promise<string |
   if (!token) return null;
   const store = new Store(env.DB);
   const login = await store.sessionLogin(await sha256(token));
-  return login && (await store.canEnter(login, env.ALLOWED_LOGIN)) ? login : null;
+  return login && (await store.canEnter(login, ownerLogin(env))) ? login : null;
 }
 
-export const viewerFor = (login: string, env: Env, via: Viewer['via']): Viewer => ({ login, owner: sameLogin(login, env.ALLOWED_LOGIN), via });
+export const viewerFor = (login: string, env: Env, via: Viewer['via']): Viewer => ({ login, owner: sameLogin(login, ownerLogin(env)), via });
 
 async function startSession(env: Env, login: string, next: string, extra: string[] = []) {
   const token = randomToken();
@@ -68,13 +69,15 @@ export async function handleAuth(request: Request, env: Env, url: URL): Promise<
       // Local only: `?as=username` signs in as a collaborator, to test shared projects.
       const as = url.searchParams.get('as');
       const login = as && GITHUB_LOGIN.test(as) ? as : env.DEV_LOGIN;
-      if (!(await new Store(env.DB).canEnter(login, env.ALLOWED_LOGIN))) return denied('This GitHub account has no access to TODO-AI.');
+      if (!(await new Store(env.DB).canEnter(login, ownerLogin(env)))) return denied('This GitHub account has no access to TODO-AI.');
       return startSession(env, login, next);
     }
-    if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return denied('GitHub login is not configured (GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET).', 500);
+    // A fresh copy has no GitHub sign-in yet: the setup page creates it.
+    const keys = await githubKeys(env);
+    if (!keys) return Response.redirect(`${url.origin}/setup`, 302);
     const state = randomToken();
     const github = new URL('https://github.com/login/oauth/authorize');
-    github.searchParams.set('client_id', env.GITHUB_CLIENT_ID);
+    github.searchParams.set('client_id', keys.clientId);
     github.searchParams.set('redirect_uri', `${url.origin}/auth/callback`);
     github.searchParams.set('state', state);
     github.searchParams.set('allow_signup', 'false');
@@ -90,12 +93,14 @@ export async function handleAuth(request: Request, env: Env, url: URL): Promise<
     const [state, next] = dot < 0 ? [saved, ''] : [saved.slice(0, dot), saved.slice(dot + 1)];
     const code = url.searchParams.get('code');
     if (!state || state !== url.searchParams.get('state') || !code) return denied('The sign-in link expired. Please try again.', 400);
+    const keys = await githubKeys(env);
+    if (!keys) return Response.redirect(`${url.origin}/setup`, 302);
     const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        client_id: env.GITHUB_CLIENT_ID,
-        client_secret: env.GITHUB_CLIENT_SECRET,
+        client_id: keys.clientId,
+        client_secret: keys.clientSecret,
         code,
         redirect_uri: `${url.origin}/auth/callback`,
       }),
@@ -106,7 +111,7 @@ export async function handleAuth(request: Request, env: Env, url: URL): Promise<
       headers: { Authorization: `Bearer ${access_token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'todo-ai' },
     });
     const user = (await userRes.json()) as { login?: string };
-    if (!user.login || !(await new Store(env.DB).canEnter(user.login, env.ALLOWED_LOGIN))) {
+    if (!user.login || !(await new Store(env.DB).canEnter(user.login, ownerLogin(env)))) {
       return denied('This GitHub account has no access to TODO-AI. Ask the owner to share a project with you.');
     }
     return startSession(env, user.login, safeNext(decodeURIComponent(next ?? '')), [setCookie(LOGIN_COOKIE, '', 0)]);

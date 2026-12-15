@@ -1,58 +1,62 @@
-# Deploying TODO-AI (Cloudflare, free plan)
+# Setting up TODO-AI by hand
 
-You only do this once. After that, every push to `main` deploys the new version (see [Automatic deploys](#automatic-deploys-github-actions)), and `npm run deploy` still works by hand.
+The easiest way is the **Deploy my own TODOAI** button in the [README](../README.md#get-your-own-todo-ai). This guide does the same thing from a terminal, for people who prefer that. Everything stays on Cloudflare's free plan.
 
-## 1. Make it yours
+You need Node.js 22.18 or newer, a [Cloudflare](https://dash.cloudflare.com/sign-up) account and a [GitHub](https://github.com) account.
 
-If you forked the repo, edit [`wrangler.jsonc`](../wrangler.jsonc):
+## 1. Get the code
 
-- `vars.ALLOWED_LOGIN`: your GitHub username. This account is the owner: it sees and manages everything.
-- Remove `d1_databases[0].database_id` and `kv_namespaces[0].id`. They point to the original author's resources; without them, Wrangler creates yours on the first deploy.
+Fork this repository on GitHub, clone your fork and install its dependencies:
 
-## 2. Sign in to Cloudflare from the terminal
+```bash
+git clone https://github.com/<you>/to-do-ai.git
+cd to-do-ai
+npm install
+```
+
+## 2. Publish it
 
 ```bash
 npx wrangler login
-```
-
-A browser window opens so you can authorize Wrangler on your Cloudflare account.
-
-## 3. First deploy
-
-```bash
 npm run deploy
 ```
 
-The first time, Wrangler creates the `todo-ai` D1 database and the connector's KV namespace, and asks for a `workers.dev` subdomain if you don't have one yet. It ends by printing the URL, something like `https://todo-ai.<your-subdomain>.workers.dev`. Then it applies the migrations.
+`wrangler login` opens your browser to authorize Wrangler on your Cloudflare account. The first deploy creates the D1 database and the KV namespace, asks for a `workers.dev` subdomain if you don't have one yet, and prints your address, something like `https://todo-ai.<your-subdomain>.workers.dev`. The database schema is created the first time the app starts.
 
-## 4. GitHub login
+## 3. Say who owns it
 
-1. On GitHub: **Settings › Developer settings › OAuth Apps › New OAuth App**.
-   - Application name: `TODO-AI`
-   - Homepage URL: `https://todo-ai.<your-subdomain>.workers.dev`
-   - Authorization callback URL: `https://todo-ai.<your-subdomain>.workers.dev/auth/callback`
-2. Copy the *Client ID* and generate a *Client secret*.
-3. Store them as Worker secrets (they never go in the repo):
+```bash
+npx wrangler secret put OWNER_LOGIN
+```
+
+Type your GitHub username. This account owns your TODO-AI: it sees and manages everything, and only the people you share projects with can sign in too.
+
+## 4. Turn on "Sign in with GitHub"
+
+Open your address. TODO-AI shows a **Finish setup** page: click **Create GitHub sign-in**, then **Create GitHub App** on GitHub (signed in as the owner). GitHub creates a small app on your account that only signs people in, and hands its keys back to TODO-AI.
+
+Prefer a classic OAuth App? Create one in **GitHub › Settings › Developer settings › OAuth Apps**, with your address as the homepage and `<your address>/auth/callback` as the callback URL, and store its keys as secrets. They take priority over the setup page:
 
 ```bash
 npx wrangler secret put GITHUB_CLIENT_ID
 npx wrangler secret put GITHUB_CLIENT_SECRET
 ```
 
-The accounts you share projects with sign in through the same OAuth App: there is nothing else to configure.
+## 5. Install it on your devices
 
-## 5. Install it on your phone
+Open your address and sign in with GitHub.
 
-Open the URL on your phone, sign in with GitHub and choose **Add to Home Screen** (Android: menu ⋮ › Install app).
+- **Computer (Chrome or Edge):** the install icon at the right end of the address bar, or menu › *Install TODO-AI*. **Mac (Safari):** *File › Add to Dock*.
+- **Android:** Chrome menu ⋮ › *Install app*. **iPhone / iPad:** Safari *Share* › *Add to Home Screen*.
 
 ## 6. Connect Claude
 
 In the web app, click **Connect Claude** (top right) and follow the steps:
 
-- **Claude (web, desktop and mobile):** *Settings › Connectors › Add custom connector*, with the URL `https://todo-ai.<your-subdomain>.workers.dev/mcp`. When connecting, it asks you to sign in to TODO-AI and approve. A connector added on the web also appears in the mobile app.
-- **Claude Code:** `claude mcp add --transport http todo-ai https://todo-ai.<your-subdomain>.workers.dev/mcp`, then `/mcp` to sign in.
+- **Claude (web, desktop and mobile):** *Settings › Connectors › Add custom connector*, with the URL `https://<your address>/mcp`. When connecting, it asks you to sign in to TODO-AI and approve. A connector added on the web also appears in the mobile app.
+- **Claude Code:** `claude mcp add --transport http todo-ai https://<your address>/mcp`, then `/mcp` to sign in.
 
-## 7. Bring your old lists (optional)
+## Bring your old lists (optional)
 
 If you keep to-dos in a Markdown checklist (`## Section` headings and `- [ ] task` items), import them:
 
@@ -62,14 +66,16 @@ npm run import-md -- path/to/TODO.md --name "My project" --repo your-user/your-r
 
 Without `--remote` it imports into the local `npm run dev` database. See the format in [`src/shared/model.ts`](../src/shared/model.ts) (`parseMarkdown`).
 
-## Automatic deploys (GitHub Actions)
+## Deploy on every push (optional)
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs typecheck, tests and build on every pull request and push. On a push to `main`, if everything passes, it applies the D1 migrations and deploys the Worker. It needs two repository secrets (**Settings › Secrets and variables › Actions**):
+The simplest way is Cloudflare's own builds: in the Cloudflare dashboard, open your Worker, then **Settings › Build › Connect** and pick your fork. Copies made with the deploy button already have this.
 
-- `CLOUDFLARE_API_TOKEN`: in Cloudflare, **My Profile › API Tokens › Create Token**, template **Edit Cloudflare Workers**, adding the **Account › D1 › Edit** permission.
-- `CLOUDFLARE_ACCOUNT_ID`: the *Account ID* shown on the Workers & Pages overview.
+You can use GitHub Actions instead. [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs typecheck, tests and build on every pull request and push, and deploys on a push to `main`. In **Settings › Secrets and variables › Actions** of your repository, add:
 
-The Worker secrets (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`) stay in Cloudflare: the deploy doesn't touch them.
+- Secrets `CLOUDFLARE_API_TOKEN` (Cloudflare **My Profile › API Tokens › Create Token**, template **Edit Cloudflare Workers**, plus **Account › D1 › Edit**) and `CLOUDFLARE_ACCOUNT_ID` (shown on the Workers & Pages overview).
+- Variables `D1_DATABASE_ID` and `KV_NAMESPACE_ID`: the ids of your database and KV namespace (`npx wrangler d1 list` and `npx wrangler kv namespace list`). The deploy job only runs when they are set, so every deploy uses your existing data.
+
+The Worker's secrets (`OWNER_LOGIN`, and the GitHub keys if you set them) stay in Cloudflare: deploys don't touch them.
 
 ## Free plan limits
 

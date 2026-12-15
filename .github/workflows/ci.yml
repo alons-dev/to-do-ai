@@ -22,10 +22,11 @@ jobs:
       - run: npm test
       - run: npm run build:web
 
-  # Deploys to Cloudflare only on push to main and if `check` passes.
+  # Deploys to Cloudflare on push to main if `check` passes. Only in a repo that set up its own
+  # instance (the D1_DATABASE_ID variable): copies made with the deploy button use Cloudflare's builds instead.
   deploy:
     needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.D1_DATABASE_ID != ''
     runs-on: ubuntu-latest
     # One deploy at a time; if another push arrives, it waits for the previous one to finish.
     concurrency:
@@ -43,6 +44,16 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # wrangler.jsonc has no resource ids (each copy creates its own). This instance's ids come from
+      # repository variables, so a deploy never creates a new, empty database.
+      - name: Use this instance's database and KV namespace
+        env:
+          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+          KV_NAMESPACE_ID: ${{ vars.KV_NAMESPACE_ID }}
+        run: |
+          test -n "$D1_DATABASE_ID" && test -n "$KV_NAMESPACE_ID" || { echo "Set the D1_DATABASE_ID and KV_NAMESPACE_ID repository variables"; exit 1; }
+          sed -i "s/\"migrations_dir\": \"migrations\"/\"migrations_dir\": \"migrations\", \"database_id\": \"$D1_DATABASE_ID\"/; s/\"binding\": \"OAUTH_KV\"/\"binding\": \"OAUTH_KV\", \"id\": \"$KV_NAMESPACE_ID\"/" wrangler.jsonc
+          grep -q "$D1_DATABASE_ID" wrangler.jsonc && grep -q "$KV_NAMESPACE_ID" wrangler.jsonc
       # Schema first: migrations only add, so new code never
       # starts against an unmigrated database.
       - name: Apply D1 migrations

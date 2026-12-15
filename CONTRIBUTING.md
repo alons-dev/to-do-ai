@@ -6,7 +6,7 @@ Thanks for your interest! Bug reports, ideas and pull requests are all welcome.
 
 ```bash
 npm install
-cp .dev.vars.example .dev.vars   # local sign-in without GitHub
+cp .dev.vars.example .dev.vars   # set OWNER_LOGIN and uncomment DEV_LOGIN
 npm run dev                      # http://localhost:8787
 ```
 
@@ -25,7 +25,7 @@ CI runs the first three on every pull request.
 
 - **Language:** everything is in English: UI, code, comments, commit messages and docs.
 - **No framework in the web app:** build the DOM with the `el()` helper. The Content Security Policy forbids inline scripts and styles, and `innerHTML` is not used.
-- **Database changes** go in a new file under `migrations/`. Never edit a migration that has already shipped.
+- **Database changes** go in a new file under `migrations/`, also listed in `MIGRATIONS` in `src/worker/migrate.ts`. Never edit a migration that has already shipped.
 - **Every write bumps `meta.version`** in the same batch, so open tabs reload. Use the existing `Store` methods as a model.
 - **Access control lives in `Store`.** New endpoints and MCP tools must go through it with the caller's `Viewer`, never query D1 directly.
 - **Free tier only:** no paid Cloudflare products or external services.
