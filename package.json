@@ -38,7 +38,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json",
     "test": "vitest run",
     "test:e2e": "node scripts/e2e.mjs",
-    "import-md": "node scripts/import-md.mjs"
+    "import-md": "node scripts/import-md.mjs",
+    "build:stdio": "esbuild src/stdio/main.ts --bundle --platform=node --format=esm --target=node22 --loader:.sql=text --outfile=dist-stdio/todo-ai-mcp.mjs"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "^1.2.4",
@@ -47,6 +48,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261030.1",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
     "vitest": "^5.0.5",

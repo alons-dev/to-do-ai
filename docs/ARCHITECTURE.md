@@ -45,6 +45,15 @@ flowchart LR
 
 The connector also ships its own instructions ([`src/worker/mcp.ts`](../src/worker/mcp.ts)), so every Claude client follows the same rules.
 
+### Over stdio
+
+The same tools also run outside Cloudflare, over stdio and on a local SQLite file, with no login. This is handy for [MCP Inspector](https://github.com/modelcontextprotocol/inspector) and for directories that check servers automatically, such as Glama:
+
+```bash
+npm run build:stdio
+TODO_AI_DB=todo.db node dist-stdio/todo-ai-mcp.mjs   # without TODO_AI_DB, in memory
+```
+
 ## Tech stack
 
 | | |

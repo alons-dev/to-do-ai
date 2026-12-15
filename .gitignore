@@ -13,3 +13,6 @@ images/
 
 # Local Claude Code settings.
 .claude/
+
+# Local stdio build of the MCP tools (npm run build:stdio).
+dist-stdio/
