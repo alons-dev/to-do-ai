@@ -89,6 +89,10 @@ Now just ask:
 
 Claude follows a few simple rules: it only works on tasks marked **To do**, never archives anything (you review the **Done** ones), and asks in a comment when it needs something from you.
 
+You can also see TODO-AI's tools and their quality score on Glama:
+
+[![TODO-AI MCP server](https://glama.ai/mcp/servers/alons-dev/to-do-ai/badges/score.svg)](https://glama.ai/mcp/servers/alons-dev/to-do-ai)
+
 ## For developers
 
 How it's built (one Cloudflare Worker with D1, KV and a remote MCP server with OAuth), how to run it locally and how to test it: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
