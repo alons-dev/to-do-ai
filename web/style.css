@@ -23,7 +23,10 @@ main { max-width: 860px; margin: 0 auto; padding: 32px 16px 80px; padding-top: m
 header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 h1 { font-size: 20px; margin: 0; font-weight: 650; }
 .subtitle { font-size: 12.5px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 2px; }
-.subtitle .desc { flex-basis: 100%; white-space: pre-wrap; }
+.subtitle .desc { flex-basis: 100%; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Nothing may be wider than a phone screen: long words and links wrap. */
+.subtitle, h1, .dialog, .comment .body, .menu { overflow-wrap: anywhere; }
+img, svg, video { max-width: 100%; }
 .saved { font-size: 12px; color: var(--muted); }
 .saved.err { color: var(--danger); }
 .stats { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 8px; }
@@ -151,7 +154,7 @@ li.task.draft .icon.del { visibility: visible; }
 
 .back { font-size: 12.5px; color: var(--muted); text-decoration: none; display: inline-block; margin-bottom: 4px; }
 .back:hover { color: var(--text); }
-.projects { display: grid; gap: 12px; margin-top: 20px; }
+.projects { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 20px; }
 .search-btn { display: inline-flex; align-items: center; padding: 4px 6px; }
 .search-btn[aria-expanded="true"] { color: var(--text); background: var(--line); }
 .search { display: flex; align-items: center; gap: 8px; margin-top: 20px; background: var(--card); border: 1px solid var(--line);
@@ -164,7 +167,9 @@ li.task.draft .icon.del { visibility: visible; }
 .project { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; cursor: pointer; }
 .project:hover { border-color: var(--muted); }
 .project-head { display: flex; align-items: center; gap: 8px; }
-.project-head h2 { font-size: 15px; margin: 0; font-weight: 650; flex: 1; }
+.project-head h2 { font-size: 15px; margin: 0; font-weight: 650; flex: 1; min-width: 0; overflow-wrap: break-word; }
+/* A long repo name shrinks with an ellipsis instead of pushing the card wider than the screen. */
+.project-head .kind { min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
 .project-head .icon { visibility: hidden; }
 .project:hover .project-head .icon { visibility: visible; }
 .project .bar { margin: 10px 0 8px; }
@@ -220,6 +225,10 @@ body.logged-out header { display: none; }
   .row { flex-wrap: wrap; padding-left: 10px; row-gap: 0; }
   .text { flex-basis: calc(100% - 110px); }
   .actions { flex-basis: 100%; justify-content: flex-end; align-items: center; margin-top: -2px; }
+  /* Project cards: the name gets the first line, the kind or repo goes below it. */
+  .project-head { flex-wrap: wrap; row-gap: 4px; }
+  .project-head h2 { flex-basis: calc(100% - 90px); }
+  .project-head .kind, .project-head .shared, .project-head .role-tag { order: 3; max-width: 100%; }
   .add-row { flex-wrap: wrap; }
   .add-row input.add { flex: 1 1 100%; order: -1; }
   input.edit, input.add, textarea.add, .search input, .add-row select, .dialog input, .dialog select, .dialog textarea { font-size: 16px; }
