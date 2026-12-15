@@ -1459,4 +1459,7 @@ function endDrag(drop: boolean) {
   if (drop && target) change('POST', `/tasks/${taskId}/move`, target);
 }
 
+// No zooming: iOS ignores `user-scalable=no` in the viewport, so its pinch gestures are cancelled here.
+for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+
 route();
