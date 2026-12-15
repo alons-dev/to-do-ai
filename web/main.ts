@@ -599,7 +599,6 @@ function taskItem(task: Task) {
       task.createdBy === 'agent' ? el('span', { class: 'tag agent', title: 'Created by the agent' }, 'AI') : null,
       task.status === 'doing' ? el('span', { class: 'tag' }, STATUS_LABEL.doing) : null,
       task.status === 'done' && edit ? el('button', { class: 'icon archive', title: 'Reviewed: move to archived', onclick: () => patchTask(task, { status: 'archived' }) }, 'Archive') : null,
-      task.status === 'idea' && edit ? el('button', { class: 'icon archive', title: 'The idea is ready: move to to do', onclick: () => patchTask(task, { status: 'todo' }) }, '→ To do') : null,
       el('button', { class: 'icon', title: 'Details and comments', onclick: toggle }, n ? '💬 ' + n : '💬'),
       allowed('delete') ? deleteButton('Delete task', () => change('DELETE', '/tasks/' + task.id)) : null,
     ),
@@ -904,8 +903,12 @@ function renderHeader(d: ProjectDetail) {
   document.title = project.name + ' · TODO-AI';
   $('subtitle').replaceChildren(
     ...[
-    el('span', { class: 'kind' }, KIND_LABEL[project.kind]),
-    project.repo ? el('a', { href: 'https://github.com/' + project.repo, target: '_blank', rel: 'noreferrer' }, project.repo) : null,
+    el(
+      'span',
+      { class: 'kind-repo' },
+      el('span', { class: 'kind' }, KIND_LABEL[project.kind]),
+      project.repo ? el('a', { href: 'https://github.com/' + project.repo, target: '_blank', rel: 'noreferrer', title: project.repo }, project.repo) : null,
+    ),
     d.role && !me?.owner ? el('span', { class: 'role-tag', title: ROLE_HELP[d.role] }, 'Your role: ' + ROLE_LABEL[d.role]) : null,
     allowed('manage') ? el('button', { class: 'icon', title: 'Edit project', onclick: () => projectDialog(project) }, '✎ Edit') : null,
     // Sharing: admin or owner. Others see who is in the project.
