@@ -5,3 +5,5 @@ dist/
 !.dev.vars.example
 *.log
 .env*
+# Local database backups (may contain personal data)
+backup-*.sql
