@@ -1,4 +1,4 @@
-// Un solo Worker: la web (archivos estáticos), su API, el login con GitHub y el conector MCP con OAuth.
+// A single Worker: the web (static files), its API, the GitHub login and the MCP connector with OAuth.
 
 import { getOAuthApi, OAuthProvider, type OAuthProviderOptions } from '@cloudflare/workers-oauth-provider';
 import { handleApi } from './api';
@@ -9,7 +9,7 @@ import { mcpHandler } from './mcp';
 
 const DAY = 24 * 3600;
 
-// El recurso OAuth es una URL absoluta, así que la configuración depende del origen (local o publicado).
+// The OAuth resource is an absolute URL, so the config depends on the origin (local or deployed).
 const options = new Map<string, OAuthProviderOptions<Env>>();
 const providers = new Map<string, OAuthProvider<Env>>();
 
@@ -27,7 +27,7 @@ function optionsFor(origin: string): OAuthProviderOptions<Env> {
       scopesSupported: [SCOPE, 'offline_access'],
       requiredScopes: [SCOPE],
       resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin], resource_name: 'TODO-AI' },
-      // El conector sigue conectado mientras se use; tras 60 días sin uso pide entrar otra vez.
+      // The connector stays connected while in use; after 60 days unused it asks to sign in again.
       refreshTokenTTL: 60 * DAY,
       refreshTokenIdleTTL: 60 * DAY,
     };
@@ -41,7 +41,7 @@ const app: ExportedHandler<Env> = {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) return handleApi(request, env, url);
     if (url.pathname.startsWith('/auth/')) return handleAuth(request, env, url);
-    // No se usa env.OAUTH_PROVIDER: la librería lo fija una vez por instancia y aquí cada origen tiene su recurso.
+    // env.OAUTH_PROVIDER is not used: the library sets it once per instance and here each origin has its own resource.
     if (url.pathname === '/authorize') return handleAuthorize(request, env, url, getOAuthApi(optionsFor(url.origin), env));
     return env.ASSETS.fetch(request);
   },

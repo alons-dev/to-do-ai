@@ -1,6 +1,6 @@
-// Importa una lista TODO.md (formato del antiguo todo.mjs) como proyecto nuevo.
+// Imports a TODO.md list (format of the old todo.mjs) as a new project.
 //   node scripts/import-md.mjs <TODO.md> --name "Colony Tracker" [--repo alons-dev/colony-tracker] [--kind code|life] [--remote]
-// Sin --remote va a la base de datos local de `npm run dev`. Usa la sesión de wrangler (no pide credenciales).
+// Without --remote it goes to the local `npm run dev` database. Uses the wrangler session (asks for no credentials).
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';

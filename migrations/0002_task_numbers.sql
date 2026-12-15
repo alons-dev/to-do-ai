@@ -1,5 +1,5 @@
--- Número visible de cada tarea (#1, #2…): por proyecto, y el de una tarea borrada vuelve a usarse.
--- `id` sigue siendo la clave interna (comentarios, API de la web).
+-- Visible number of each task (#1, #2…): per project, and a deleted task's number is reused.
+-- `id` is still the internal key (comments, web API).
 
 ALTER TABLE tasks ADD COLUMN number INTEGER;
 

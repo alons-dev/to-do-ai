@@ -64,7 +64,7 @@ describe('toMarkdown', () => {
     expect(md).toContain('- [ ] #3 ¿Cada cuánto riego? <!-- c=0 rp=2 --> (modelo: Haiku 5.5)');
     expect(md).toContain('  - Claude: Cada 2 días en verano');
     expect(md).not.toContain('Vieja');
-    expect(md).toContain('- [?] #5 Goteo con sensor <!-- p=3 -->\n'); // idea: sin modelo, aún no se trabaja
+    expect(md).toContain('- [?] #5 Goteo con sensor <!-- p=3 -->\n'); // idea: no model, not worked on yet
     expect(toMarkdown(detail, { archived: true })).toContain('- [a] #4 Vieja');
   });
 

@@ -1,7 +1,7 @@
--- Nuevo estado «idea», antes de Pendiente: las ideas pasan a pendientes cuando están listas.
--- SQLite no deja cambiar un CHECK, así que se rehace la tabla de tareas con los mismos datos e ids.
--- Los comentarios también se rehacen ANTES de borrar la tabla vieja: si no, el DROP de `tasks`
--- los borraría en cascada (ON DELETE CASCADE).
+-- New «idea» status, before Pendiente: ideas move to pending when they are ready.
+-- SQLite cannot change a CHECK, so the tasks table is rebuilt with the same data and ids.
+-- Comments are also rebuilt BEFORE dropping the old table: otherwise the DROP of `tasks`
+-- would delete them in cascade (ON DELETE CASCADE).
 
 PRAGMA defer_foreign_keys = true;
 
@@ -34,7 +34,7 @@ INSERT INTO comments_new (id, task_id, author, text, created_at) SELECT id, task
 
 DROP TABLE comments;
 DROP TABLE tasks;
--- Al renombrar, SQLite actualiza la referencia de comments_new a «tasks».
+-- On rename, SQLite updates comments_new's reference to «tasks».
 ALTER TABLE tasks_new RENAME TO tasks;
 ALTER TABLE comments_new RENAME TO comments;
 

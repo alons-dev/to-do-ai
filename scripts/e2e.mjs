@@ -1,5 +1,5 @@
-// Prueba de punta a punta contra `npm run dev` (necesita DEV_LOGIN en .dev.vars).
-// Recorre la API de la web, sus protecciones y el conector MCP con su login OAuth completo.
+// End-to-end test against `npm run dev` (needs DEV_LOGIN in .dev.vars).
+// Walks through the web API, its protections and the MCP connector with its full OAuth login.
 //   node scripts/e2e.mjs [http://localhost:8787]
 
 import assert from 'node:assert/strict';
@@ -32,7 +32,7 @@ const api = async (method, path, body, extra = {}) => {
 
 const step = (name) => console.log('·', name);
 
-/** Conecta un cliente MCP con la sesión que haya en `jar` (registro, permiso y token) y devuelve `call`. */
+/** Connects an MCP client with the session in `jar` (registration, consent and token) and returns `call`. */
 async function connectMcp() {
   const redirectUri = 'http://localhost:9998/callback';
   const reg = await (await http('/oauth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'E2E bis', redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' }) })).json();
@@ -80,7 +80,7 @@ assert.equal((await api('POST', '/projects', { name: '' })).status, 400);
 assert.equal((await api('POST', '/projects', { name: 'x', repo: 'no valido' })).status, 400);
 
 step('proyecto, categoría, tarea y comentario');
-// Restos de una ejecución que falló a medias.
+// Leftovers from a run that failed halfway.
 for (const p of (await api('GET', '/projects')).data.filter((p) => p.name === 'Prueba E2E')) await api('DELETE', '/projects/' + p.id);
 const v0 = (await api('GET', '/version')).data.version;
 const { data: created } = await api('POST', '/projects', { name: 'Prueba E2E', kind: 'code', repo: 'alons-dev/demo' });
@@ -97,7 +97,7 @@ assert.ok((await api('GET', '/version')).data.version > v0, 'la versión sube co
 const t = detail.sections[0].tasks[0];
 assert.deepEqual([t.status, t.p, t.c, t.createdBy, t.comments[0].author], ['doing', 1, 2, 'user', 'user']);
 
-// ── Conector MCP: login OAuth (registro dinámico + PKCE) ──
+// ── MCP connector: OAuth login (dynamic registration + PKCE) ──
 step('MCP sin token: 401 con el desafío OAuth');
 const noToken = await http('/mcp', { method: 'POST' });
 assert.equal(noToken.status, 401);
@@ -130,7 +130,7 @@ const q = new URLSearchParams({
 const consent = await http('/authorize?' + q);
 assert.equal(consent.status, 200);
 const html = await consent.text();
-// Si la CSP no deja volver a la app, Chrome bloquea en silencio la redirección tras «Conectar».
+// If the CSP does not allow returning to the app, Chrome silently blocks the redirect after «Conectar».
 assert.match(consent.headers.get('Content-Security-Policy'), /form-action 'self' http:\/\/localhost:9999(;|$)/);
 assert.match(html, /Conectar E2E|¿Conectar E2E/);
 const handle = html.match(/name="handle" value="([^"]+)"/)[1];
@@ -193,7 +193,7 @@ const added = (await call('add_task', { project: 'prueba e2e', text: 'Tarea del 
 const agentTaskNumber = Number(added.match(/#(\d+)/)[1]);
 assert.equal(agentTaskNumber, 2, 'segunda tarea del proyecto');
 assert.equal((await call('update_task', { project: pid, task: agentTaskNumber, status: 'archived' })).isError, true, 'el agente no archiva');
-await call('update_task', { project: pid, task: agentTaskNumber, status: 'doing', p: 3, c: 3 }); // p y c ya no son suyas: se ignoran
+await call('update_task', { project: pid, task: agentTaskNumber, status: 'doing', p: 3, c: 3 }); // p and c are no longer the agent's: they are ignored
 await call('add_comment', { project: pid, task: agentTaskNumber, text: 'Hecho en https://github.com/alons-dev/demo/pull/1' });
 await call('update_task', { project: pid, task: agentTaskNumber, status: 'done' });
 const md = (await call('get_project', { project: pid })).text;
@@ -211,7 +211,7 @@ assert.equal(fromAgent.comments[0].author, 'agent');
 step('números por proyecto: el de una tarea borrada se reutiliza');
 const added3 = (await api('POST', `/sections/${sectionId}/tasks`, { text: 'Tercera' })).data;
 assert.equal(added3.number, 3);
-assert.equal((await api('DELETE', '/tasks/' + task.id)).status, 200); // la #1
+assert.equal((await api('DELETE', '/tasks/' + task.id)).status, 200); // #1
 assert.equal((await api('POST', `/sections/${sectionId}/tasks`, { text: 'Ocupa el hueco' })).data.number, 1);
 assert.equal((await api('POST', `/sections/${sectionId}/tasks`, { text: 'Siguiente' })).data.number, 4);
 
@@ -223,20 +223,20 @@ const layout = async () => {
 let L = await layout();
 const otherSection = L['Tarea del agente'].sectionId;
 const move = (text, body) => api('POST', `/tasks/${L[text].id}/move`, body);
-// #4 antes de #1, en su categoría: todos los de en medio suben un puesto.
+// #4 before #1, in its category: everything in between moves up one place.
 assert.equal((await move('Siguiente', { sectionId, anchor: { id: L['Ocupa el hueco'].id, place: 'before' } })).status, 200);
 L = await layout();
 assert.deepEqual(['Siguiente', 'Ocupa el hueco', 'Tarea del agente', 'Tercera'].map((x) => L[x].number), [1, 2, 3, 4]);
-// A otra categoría, antes de una tarea concreta.
+// To another category, before a specific task.
 await move('Tercera', { sectionId: otherSection, anchor: { id: L['Tarea del agente'].id, place: 'before' } });
 L = await layout();
 assert.deepEqual([L['Tercera'].number, L['Tarea del agente'].number, L['Tercera'].sectionId], [3, 4, otherSection]);
-// Con un hueco (#2 borrada), el hueco se queda donde está.
+// With a gap (#2 deleted), the gap stays where it is.
 await api('DELETE', '/tasks/' + L['Ocupa el hueco'].id);
 await move('Tarea del agente', { sectionId: otherSection, anchor: { id: L['Siguiente'].id, place: 'before' } });
 L = await layout();
 assert.deepEqual(['Tarea del agente', 'Siguiente', 'Tercera'].map((x) => L[x].number), [1, 3, 4]);
-// Sin ancla solo cambia de categoría y conserva su #.
+// Without an anchor it only changes category and keeps its #.
 await move('Tercera', { sectionId });
 L = await layout();
 assert.deepEqual([L['Tercera'].number, L['Tercera'].sectionId], [4, sectionId]);
@@ -333,7 +333,7 @@ jar.clear();
 for (const [k, v] of ownerJar) jar.set(k, v);
 assert.equal((await api('DELETE', '/projects/' + privado)).status, 200);
 
-/** Entra como otra cuenta (el dueño recupera su sesión). */
+/** Signs in as another account (the owner gets their session back). */
 const asUser = async (login) => {
   jar.clear();
   if (login === 'alons-dev') for (const [k, v] of ownerJar) jar.set(k, v);

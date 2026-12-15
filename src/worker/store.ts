@@ -1,14 +1,14 @@
-// Acceso a D1. Cada escritura sube el contador `version` en el mismo lote, para que la web recargue.
-// Con `viewer`, solo se ve y se toca lo suyo: el dueño, todo; un colaborador, los proyectos compartidos con él.
+// D1 access. Every write bumps the `version` counter in the same batch, so the web reloads.
+// With `viewer`, only what is theirs is seen and touched: the owner, everything; a collaborator, the projects shared with them.
 
 import { can, canAssign, COMPLEXITY_KEYS, DEFAULT_MODELS, emptyCounts, slug, STATUSES } from '../shared/model';
 import type { Author, Capability, Comment, Member, ModelMap, Presence, ProjectDetail, ProjectKind, ProjectSummary, Role, Section, Status, Task } from '../shared/model';
 
 export class NotFound extends Error {}
-/** Solo lo puede hacer el dueño. */
+/** Only the owner can do this. */
 export class Forbidden extends Error {}
 
-/** Quién hace la petición y por dónde (la web o su agente). */
+/** Who makes the request and through what (the web or their agent). */
 export interface Viewer {
   login: string;
   owner: boolean;
@@ -24,7 +24,7 @@ const DENIED: Record<Capability, string> = {
   destroy: 'Solo un propietario puede borrar el proyecto',
 };
 
-/** Tras cuánto sin avisar deja de contar como presente. */
+/** How long without a ping before no longer counting as present. */
 export const PRESENCE_TTL = { web: 45_000, agent: 120_000 } as const;
 
 interface ProjectRow {
@@ -105,7 +105,7 @@ export interface NewTask {
 export type TaskChanges = Partial<Pick<Task, 'text' | 'status' | 'p' | 'c' | 'rp' | 'rc' | 'sectionId'>>;
 
 export class Store {
-  /** Sin `viewer` (scripts, tests): acceso completo. */
+  /** Without `viewer` (scripts, tests): full access. */
   constructor(
     private db: D1Database,
     readonly viewer?: Viewer,
@@ -114,7 +114,7 @@ export class Store {
   private get restricted() {
     return !!this.viewer && !this.viewer.owner;
   }
-  /** Lo que se guarda como autor del cambio. */
+  /** What is stored as the author of the change. */
   private get actor(): string | null {
     if (!this.viewer) return null;
     return this.viewer.via === 'agent' ? `${this.viewer.login}/agent` : this.viewer.login;
@@ -124,7 +124,7 @@ export class Store {
   }
 
   private allowed: Promise<Map<string, Role>> | null = null;
-  /** Proyectos compartidos con el colaborador y su rol en cada uno (una consulta por petición). */
+  /** Projects shared with the collaborator and their role in each (one query per request). */
   private sharedWithMe() {
     return (this.allowed ??= this.db
       .prepare('SELECT project_id, role FROM project_members WHERE login = ?')
@@ -132,14 +132,14 @@ export class Store {
       .all<{ project_id: string; role: Role }>()
       .then((r) => new Map(r.results.map((x) => [x.project_id, x.role]))));
   }
-  /** Mi rol en el proyecto (el dueño: owner). Si no puede verlo, «no existe» (no se revela qué proyectos hay). */
+  /** My role in the project (the owner: owner). If they cannot see it, «not found» (which projects exist is not revealed). */
   async check(projectId: string): Promise<Role> {
     if (!this.restricted) return 'owner';
     const role = (await this.sharedWithMe()).get(projectId);
     if (!role) throw new NotFound('No existe ese proyecto');
     return role;
   }
-  /** Exige un permiso en el proyecto según el rol. */
+  /** Requires a permission in the project according to the role. */
   async need(projectId: string, cap: Capability): Promise<Role> {
     const role = await this.check(projectId);
     if (!can(role, cap)) throw new Forbidden(DENIED[cap]);
@@ -161,7 +161,7 @@ export class Store {
     return (await this.db.prepare("SELECT value FROM meta WHERE key = 'version'").first<number>('value')) ?? 0;
   }
 
-  // ── Proyectos ──
+  // ── Projects ──
 
   async listProjects(): Promise<ProjectSummary[]> {
     const [projects, counts, members] = await this.db.batch([
@@ -214,7 +214,7 @@ export class Store {
     };
   }
 
-  /** Busca por id o por nombre (sin distinguir mayúsculas), para que el agente pueda decir «Colony Tracker». */
+  /** Looks up by id or by name (case-insensitive), so the agent can say «Colony Tracker». */
   async resolveProject(ref: string): Promise<string> {
     const { results } = await this.db
       .prepare('SELECT id FROM projects WHERE id = ?1 OR lower(name) = lower(?1) ORDER BY id = ?1 DESC')
@@ -267,7 +267,7 @@ export class Store {
     if (!res.meta.changes) throw new NotFound('No existe ese proyecto');
   }
 
-  // ── Categorías ──
+  // ── Categories ──
 
   async addSection(projectId: string, name: string, status: Status | null = null): Promise<number> {
     await this.need(projectId, 'edit');
@@ -285,7 +285,7 @@ export class Store {
     return (res.results[0] as { id: number }).id;
   }
 
-  /** La categoría con ese nombre (sin distinguir mayúsculas) o una nueva. */
+  /** The category with that name (case-insensitive) or a new one. */
   async sectionByName(projectId: string, name: string): Promise<number> {
     await this.check(projectId);
     const id = await this.db
@@ -323,20 +323,20 @@ export class Store {
     ]);
   }
 
-  /** Borra la categoría con sus tareas: admin o propietario. */
+  /** Deletes the category with its tasks: admin or owner. */
   async deleteSection(id: number) {
     const projectId = await this.sectionProject(id);
     await this.need(projectId, 'delete');
     await this.db.batch([this.db.prepare('DELETE FROM sections WHERE id = ?').bind(id), this.touch(projectId, Date.now()), this.bump()]);
   }
 
-  // ── Tareas ──
+  // ── Tasks ──
 
-  /** Crea la tarea con el número libre más bajo del proyecto (el de una tarea borrada vuelve a usarse). */
+  /** Creates the task with the lowest free number in the project (a deleted task's number is reused). */
   async addTask(sectionId: number, t: NewTask): Promise<{ id: number; number: number }> {
     const projectId = await this.sectionProject(sectionId);
     const role = await this.check(projectId);
-    // feedback solo propone ideas.
+    // feedback only proposes ideas.
     if (!can(role, 'edit') && !(can(role, 'idea') && t.status === 'idea')) throw new Forbidden('Con el rol feedback solo puedes crear ideas (estado idea)');
     const now = Date.now();
     const [res] = await this.db.batch([
@@ -356,7 +356,7 @@ export class Store {
     return res.results[0] as { id: number; number: number };
   }
 
-  /** Id interno de la tarea #number de un proyecto. */
+  /** Internal id of task #number in a project. */
   async taskId(projectId: string, number: number): Promise<number> {
     await this.check(projectId);
     const id = await this.db.prepare('SELECT id FROM tasks WHERE project_id = ? AND number = ?').bind(projectId, number).first<number>('id');
@@ -397,9 +397,9 @@ export class Store {
   }
 
   /**
-   * Mueve una tarea a una categoría y, si hay `anchor`, junto a esa tarea (antes o después en orden de #).
-   * Los números del tramo entre la posición vieja y la nueva se reparten en el nuevo orden: el resto
-   * de tareas (y los huecos) no cambian.
+   * Moves a task to a category and, if there is an `anchor`, next to that task (before or after in # order).
+   * The numbers between the old and new position are redistributed in the new order: the other
+   * tasks (and gaps) do not change.
    */
   async moveTask(id: number, sectionId: number, anchor?: { id: number; place: 'before' | 'after' }) {
     const task = await this.getTask(id);
@@ -420,9 +420,9 @@ export class Store {
       const from = all.findIndex((t) => t.id === id);
       const lo = Math.min(from, to);
       const hi = Math.max(from, to);
-      const numbers = all.slice(lo, hi + 1).map((t) => t.number); // ya en orden ascendente
+      const numbers = all.slice(lo, hi + 1).map((t) => t.number); // already in ascending order
       const changed = order.slice(lo, hi + 1).map((t, k) => ({ id: t.id, number: numbers[k] })).filter((t, k) => t.number !== order[lo + k].number);
-      // Dos pasos (negativos primero) para no chocar con el índice único (project_id, number).
+      // Two steps (negatives first) to avoid clashing with the unique index (project_id, number).
       for (const t of changed) updates.push(this.db.prepare('UPDATE tasks SET number = -number WHERE id = ?').bind(t.id));
       for (const t of changed) updates.push(this.db.prepare('UPDATE tasks SET number = ? WHERE id = ?').bind(t.number, t.id));
     }
@@ -441,7 +441,7 @@ export class Store {
     await this.db.batch([this.db.prepare('DELETE FROM tasks WHERE id = ?').bind(id), this.touch(projectId, Date.now()), this.bump()]);
   }
 
-  // ── Comentarios ──
+  // ── Comments ──
 
   async addComment(taskId: number, author: Author, text: string): Promise<number> {
     const { projectId } = await this.getTask(taskId);
@@ -472,7 +472,7 @@ export class Store {
     if (!res.meta.changes) throw new NotFound('No existe ese comentario');
   }
 
-  /** Archiva de una vez las tareas en Listo (de todo el proyecto o de una categoría). Devuelve cuántas. */
+  /** Archives all tasks in Listo at once (whole project or one category). Returns how many. */
   async archiveDone(projectId: string, sectionId?: number): Promise<number> {
     await this.need(projectId, 'edit');
     if (sectionId !== undefined && (await this.sectionProject(sectionId)) !== projectId) throw new NotFound('Esa categoría es de otro proyecto');
@@ -487,7 +487,7 @@ export class Store {
     return res.meta.changes ?? 0;
   }
 
-  // ── Compartir: admin o propietario (el admin, solo con roles hasta admin) ──
+  // ── Sharing: admin or owner (admin only with roles up to admin) ──
 
   async members(projectId: string): Promise<Member[]> {
     await this.check(projectId);
@@ -502,7 +502,7 @@ export class Store {
     return this.db.prepare('SELECT role FROM project_members WHERE project_id = ? AND login = ?').bind(projectId, login).first<Role>('role');
   }
 
-  /** Añade a alguien con un rol, o le cambia el rol si ya estaba. */
+  /** Adds someone with a role, or changes their role if already a member. */
   async addMember(projectId: string, login: string, role: Role, ownerLogin: string) {
     const mine = await this.need(projectId, 'share');
     await this.getProject(projectId);
@@ -543,9 +543,9 @@ export class Store {
     ]);
   }
 
-  // ── Ajustes del dueño ──
+  // ── Owner settings ──
 
-  /** Modelo y esfuerzo por complejidad (lo que falte, por defecto). */
+  /** Model and effort by complexity (anything missing, default). */
   async models(): Promise<ModelMap> {
     const raw = await this.db.prepare("SELECT value FROM settings WHERE key = 'models'").first<string>('value');
     let saved: Partial<ModelMap> = {};
@@ -565,15 +565,15 @@ export class Store {
     ]);
   }
 
-  /** ¿Puede entrar? El dueño siempre; los demás, si tienen algún proyecto compartido. */
+  /** Can they sign in? The owner always; others, if they have a shared project. */
   async canEnter(login: string, ownerLogin: string): Promise<boolean> {
     if (login.toLowerCase() === ownerLogin.toLowerCase()) return true;
     return !!(await this.db.prepare('SELECT 1 AS ok FROM project_members WHERE login = ? LIMIT 1').bind(login.toLowerCase()).first('ok'));
   }
 
-  // ── Presencia (no sube la versión) ──
+  // ── Presence (does not bump the version) ──
 
-  /** Avisa de que sigue en el proyecto (y qué tarea edita). */
+  /** Signals that they are still in the project (and which task they edit). */
   async heartbeat(projectId: string, client: 'web' | 'agent', editing: number | null = null) {
     if (!this.viewer) return;
     await this.check(projectId);
@@ -604,7 +604,7 @@ export class Store {
     return results.map((r) => ({ login: r.login, client: r.client, editing: r.editing, seenAt: r.seen_at }));
   }
 
-  // ── Sesiones de la web ──
+  // ── Web sessions ──
 
   async createSession(tokenHash: string, login: string, ttlMs: number) {
     const now = Date.now();

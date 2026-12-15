@@ -1,4 +1,4 @@
-// TODO-AI · la web. Sin framework: el DOM se construye con `el()` (nunca innerHTML: el texto no se interpreta como HTML).
+// TODO-AI · the web. No framework: the DOM is built with `el()` (never innerHTML: text is not parsed as HTML).
 
 import {
   can,
@@ -40,17 +40,17 @@ import {
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const has = (v: number | null | undefined): v is number => v !== null && v !== undefined;
 const isOpen = (t: Task) => t.status === 'todo' || t.status === 'doing';
-/** En «Todas»: lo abierto y las ideas. */
+/** In «Todas»: open tasks and ideas. */
 const inAll = (t: Task) => isOpen(t) || t.status === 'idea';
 
-let projectId: string | null = null; // null = portada con los proyectos
+let projectId: string | null = null; // null = home page with the projects
 let projects: ProjectSummary[] = [];
 let detail: ProjectDetail | null = null;
 let version: number | null = null;
 let filter: Status | null = null;
-const expanded = new Set<number>(); // tareas con los detalles abiertos
+const expanded = new Set<number>(); // tasks with details open
 
-// ── Quién soy y quién más está (proyectos compartidos) ──
+// ── Who I am and who else is here (shared projects) ──
 interface Me {
   login: string;
   owner: boolean;
@@ -60,18 +60,18 @@ interface Me {
 let me: Me | null = null;
 let online: Presence[] = [];
 const same = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
-/** Lo antiguo no guarda autor: es del dueño. */
+/** Older items have no author: they are the owner's. */
 const whoOf = (login: string | null | undefined) => login ?? me?.ownerLogin ?? null;
 const isMe = (login: string | null | undefined) => same(whoOf(login), me?.login);
 const isShared = () => !!detail?.members?.length;
-/** Mi rol en el proyecto abierto y lo que me deja hacer. */
+/** My role in the open project and what it lets me do. */
 const myRole = (): Role => detail?.role ?? 'owner';
 const allowed = (cap: Capability) => can(myRole(), cap);
 const model = (c: number | null) => modelFor(c, me?.models);
-/** Tareas que acaba de cambiar otra persona (o un agente): se resaltan unos segundos. */
+/** Tasks just changed by someone else (or an agent): highlighted for a few seconds. */
 const live = new Map<number, { by: string; until: number }>();
 const LIVE_MS = 6000;
-let folded = new Set<number>(); // categorías plegadas (por proyecto, en este navegador)
+let folded = new Set<number>(); // folded categories (per project, in this browser)
 
 const foldKey = () => 'todo-ai-folded:' + projectId;
 function loadFolded() {
@@ -87,7 +87,7 @@ function rememberFolded() {
   } catch {}
 }
 
-// Orden y filtros del botón «Filtrar» (por proyecto, en este navegador). 'none' = sin valor.
+// Sort and filters of the «Filtrar» button (per project, in this browser). 'none' = no value.
 type Level = number | 'none';
 type SortKey = 'id' | 'id-desc' | 'p' | 'c' | 'updated';
 interface View {
@@ -117,7 +117,7 @@ function setView(changes: Partial<View>) {
 const activeFilters = () => view.p.length + view.c.length + view.by.length;
 const matches = (t: Task) =>
   (!view.p.length || view.p.includes(t.p ?? 'none')) && (!view.c.length || view.c.includes(t.c ?? 'none')) && (!view.by.length || view.by.includes(t.createdBy));
-/** Sin valor, al final; a igualdad, por número. */
+/** No value goes last; ties by number. */
 const byLevel = (k: 'p' | 'c') => (a: Task, b: Task) => (has(a[k]) ? a[k]! : 9) - (has(b[k]) ? b[k]! : 9) || a.number - b.number;
 const SORTS: Record<SortKey, [string, (a: Task, b: Task) => number]> = {
   id: ['# ascendente', (a, b) => a.number - b.number],
@@ -133,7 +133,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (k === 'class') node.className = String(v);
-    else if (k === 'style') node.style.cssText = String(v); // CSSOM: lo permite la CSP (un atributo style no)
+    else if (k === 'style') node.style.cssText = String(v); // CSSOM: allowed by the CSP (a style attribute is not)
     else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v as EventListener);
     else if (v !== undefined && v !== null && v !== false) node.setAttribute(k, v === true ? '' : String(v));
   }
@@ -145,7 +145,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string,
   return node;
 }
 
-/** Texto con `código` y enlaces. */
+/** Text with `code` and links. */
 function rich(text: string): Child[] {
   return text
     .split(/(`[^`]+`|https?:\/\/[^\s)]+)/g)
@@ -165,7 +165,7 @@ function setSaved(text: string, err = false) {
   s.className = 'saved' + (err ? ' err' : '');
 }
 
-// ── Servidor ──
+// ── Server ──
 class Unauthorized extends Error {}
 
 async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
@@ -180,7 +180,7 @@ async function api<T = unknown>(method: string, path: string, body?: unknown): P
   return data as T;
 }
 
-/** Guarda un cambio y vuelve a pedir la lista (la fuente de verdad es el servidor). */
+/** Saves a change and fetches the list again (the server is the source of truth). */
 let saving = Promise.resolve();
 function change(method: string, path: string, body?: unknown, after?: (result: any) => void) {
   render();
@@ -190,7 +190,7 @@ function change(method: string, path: string, body?: unknown, after?: (result: a
       const result = await api(method, path, body);
       after?.(result);
       await refresh();
-      setSaved(''); // sin «Guardado»: solo se avisa mientras guarda o si falla
+      setSaved(''); // no «Guardado»: only shown while saving or on failure
     } catch (e) {
       handleError(e);
       await refresh().catch(() => {});
@@ -207,7 +207,7 @@ function handleError(e: unknown) {
 async function refresh() {
   const [v, who] = await Promise.all([api<{ version: number }>('GET', '/version'), api<Me>('GET', '/me')]);
   version = v.version;
-  me = who; // también trae los modelos, que el dueño puede cambiar
+  me = who; // also brings the models, which the owner can change
   if (projectId) {
     const id = projectId;
     const d = await api<ProjectDetail>('GET', '/projects/' + id).catch((e) => {
@@ -218,7 +218,7 @@ async function refresh() {
     if (id !== projectId || !d) return;
     markLive(detail, d);
     detail = d;
-    // Al entrar en un proyecto compartido (o al compartirlo), los demás te ven enseguida.
+    // On entering a shared project (or sharing it), others see you right away.
     if (isShared() && Date.now() - lastBeat > 14000) heartbeat();
   } else {
     projects = await api<ProjectSummary[]>('GET', '/projects');
@@ -226,7 +226,7 @@ async function refresh() {
   render();
 }
 
-/** Compara con lo que había y resalta lo que cambió otra persona o un agente. */
+/** Compares with what was there and highlights what someone else or an agent changed. */
 function markLive(before: ProjectDetail | null, after: ProjectDetail) {
   if (!before || before.project.id !== after.project.id) return;
   const old = new Map(before.sections.flatMap((s) => s.tasks).map((t) => [t.id, t.updatedAt]));
@@ -234,7 +234,7 @@ function markLive(before: ProjectDetail | null, after: ProjectDetail) {
   for (const t of after.sections.flatMap((s) => s.tasks)) {
     if (old.get(t.id) === t.updatedAt) continue;
     const { login, agent } = parseActor(t.updatedBy ?? (old.has(t.id) ? null : t.createdLogin));
-    if (!agent && isMe(login)) continue; // lo he hecho yo
+    if (!agent && isMe(login)) continue; // I did it
     live.set(t.id, { by: agent ? (isMe(login) ? 'Tu Claude' : 'Claude de ' + whoOf(login)) : whoOf(login) ?? '', until: now + LIVE_MS });
   }
   if (live.size) setTimeout(() => !typing() && render(), LIVE_MS + 50);
@@ -244,23 +244,23 @@ function showLogin() {
   for (const id of ['home', 'project', 'back', 'search-btn', 'settings-btn', 'connect-btn', 'logout-btn']) $(id).hidden = true;
   me = null;
   $('login').hidden = false;
-  // Tras entrar, vuelve a la misma lista.
+  // After signing in, return to the same list.
   $<HTMLAnchorElement>('login-link').href = '/auth/login?next=' + encodeURIComponent(location.pathname);
-  document.body.classList.add('logged-out'); // la tarjeta de entrada ya lleva el nombre
+  document.body.classList.add('logged-out'); // the sign-in card already shows the name
   $('title').textContent = 'TODO-AI';
   $('subtitle').replaceChildren();
   setSaved('');
 }
 
-// ── Direcciones: / = portada; /<id> = lista de un proyecto ──
-/** El id del proyecto de la dirección actual, o null en la portada. */
+// ── URLs: / = home page; /<id> = a project's list ──
+/** The project id in the current URL, or null on the home page. */
 const pathId = () => location.pathname.match(/^\/([\w-]+)\/?$/)?.[1] ?? null;
-/** Navega sin recargar (`replace`: sin dejar la página anterior en el historial). */
+/** Navigates without reloading (`replace`: without keeping the previous page in history). */
 function go(path: string, replace = false) {
   if (location.pathname !== path) history[replace ? 'replaceState' : 'pushState'](null, '', path);
   route();
 }
-// Los enlaces antiguos (#/p/<id>) siguen funcionando.
+// Old links (#/p/<id>) still work.
 if (location.hash.startsWith('#/')) history.replaceState(null, '', '/' + (location.hash.match(/^#\/p\/([\w-]+)/)?.[1] ?? ''));
 window.addEventListener('popstate', route);
 $('back').addEventListener('click', (e) => {
@@ -309,7 +309,7 @@ async function route() {
   }
 }
 
-// Cambios hechos fuera (el agente, otro dispositivo): se recarga si no estás escribiendo ni con un menú abierto.
+// Changes made elsewhere (the agent, another device): reload unless you are typing or have a menu open.
 setInterval(async () => {
   if (document.hidden || !$('login').hidden || menu || drag || document.querySelector('.overlay, .icon.del.armed')) return;
   if (typing()) return;
@@ -330,7 +330,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) heartbeat();
 });
 
-/** Guarda quién está; true si cambió algo que se ve. */
+/** Stores who is here; true if something visible changed. */
 function setOnline(list: Presence[]) {
   const key = (l: Presence[]) => JSON.stringify(l.map((p) => [p.login, p.client, p.editing]));
   const changed = key(list) !== key(online);
@@ -338,7 +338,7 @@ function setOnline(list: Presence[]) {
   return changed;
 }
 
-// En un proyecto compartido, la web avisa de que sigues ahí cada 15 s (y al empezar o dejar de editar una tarea).
+// In a shared project, the web signals you are still there every 15 s (and when starting or stopping editing a task).
 let editingTask: number | null = null;
 let lastBeat = 0;
 async function heartbeat() {
@@ -357,18 +357,18 @@ function setEditing(taskId: number | null) {
   heartbeat();
 }
 window.addEventListener('pagehide', () => {
-  // keepalive: la petición sale aunque se cierre la página.
+  // keepalive: the request goes out even if the page closes.
   if (projectId && isShared()) fetch(`/api/projects/${projectId}/presence`, { method: 'DELETE', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
 });
 
-/** Hay algo a medio escribir: no se repinta para no perderlo. */
+/** Something is half-typed: do not re-render so it is not lost. */
 function typing() {
   return [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].some(
     (i) => i.value.trim() && (i.classList.contains('edit') || i === document.activeElement),
   );
 }
 
-// ── Edición en línea ──
+// ── Inline editing ──
 function inlineEdit(target: HTMLElement, value: string, onDone: (v: string) => void) {
   const input = el('input', { class: 'edit', value });
   let done = false;
@@ -391,8 +391,8 @@ function inlineEdit(target: HTMLElement, value: string, onDone: (v: string) => v
 }
 
 /**
- * Texto de una tarea que se edita igual que se ve: el # delante, las líneas partidas en el mismo sitio
- * y los saltos de línea que tenga. Crece con el texto (por si el navegador no admite `field-sizing`).
+ * Task text edited just as it looks: the # in front, lines wrapped at the same place
+ * and its line breaks. Grows with the text (in case the browser lacks `field-sizing`).
  */
 function taskTextarea(number: number, value: string, cls: string, placeholder?: string) {
   const id = el('span', { class: 'task-id' }, '#' + number);
@@ -404,13 +404,13 @@ function taskTextarea(number: number, value: string, cls: string, placeholder?: 
     input.style.height = input.scrollHeight + 'px';
   };
   input.addEventListener('input', grow);
-  requestAnimationFrame(grow); // cuando ya está en la página y tiene ancho
+  requestAnimationFrame(grow); // once it is in the page and has a width
   return { box: el('div', { class: 'text task-edit' }, id, input), input, grow };
 }
 
-/** Pantalla táctil sin teclado físico: Intro escribe un salto de línea y se guarda al salir. */
+/** Touch screen without a physical keyboard: Enter inserts a line break and it saves on leaving. */
 const coarse = () => matchMedia('(hover: none) and (pointer: coarse)').matches;
-/** Intro guarda; Mayús+Intro (o Intro en el móvil) parte la línea. */
+/** Enter saves; Shift+Enter (or Enter on mobile) breaks the line. */
 const isSubmit = (e: KeyboardEvent) => e.key === 'Enter' && !e.shiftKey && !e.isComposing && !coarse();
 
 function editTask(target: HTMLElement, task: Task) {
@@ -433,11 +433,11 @@ function editTask(target: HTMLElement, task: Task) {
   input.addEventListener('click', (e) => e.stopPropagation());
   target.replaceWith(box);
   input.focus();
-  // El cursor al final, sin seleccionar todo (así no se borra el texto de un toque en el móvil).
+  // Cursor at the end, without selecting all (so one tap on mobile does not erase the text).
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
-// ── Menús ──
+// ── Menus ──
 let menu: HTMLElement | null = null;
 function closeMenu() {
   menu?.remove();
@@ -467,13 +467,13 @@ function popup(anchor: HTMLElement, title: string | null, items: MenuItem[]) {
   );
   menu.style.top = r.bottom + window.scrollY + 4 + 'px';
   document.body.append(menu);
-  // Que no se salga por la derecha en pantallas estrechas.
+  // Keep it from overflowing on the right on narrow screens.
   menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + window.scrollX + 'px';
 }
 
 /**
- * ✕ que pide confirmación en el propio botón: el primer toque lo cambia a «¿Eliminar?» y el segundo borra.
- * Sin confirm(): algunos navegadores (y apps instaladas) bloquean sus ventanas.
+ * ✕ that asks for confirmation on the button itself: the first tap turns it into «¿Eliminar?» and the second deletes.
+ * No confirm(): some browsers (and installed apps) block their dialogs.
  */
 function deleteButton(title: string, onConfirm: () => void) {
   let armed = false;
@@ -505,7 +505,7 @@ function statusMenu(anchor: HTMLElement, task: Task) {
   popup(anchor, null, STATUSES.map((s) => ({ label: STATUS_LABEL[s], dot: s, current: task.status === s, run: () => patchTask(task, { status: s }) })));
 }
 
-/** Prioridad o complejidad: solo las fija el dueño. La sugerencia del agente se acepta con un clic. */
+/** Priority or complexity: only the owner sets them. The agent's suggestion is accepted with a click. */
 type Levels = Pick<Task, 'p' | 'c' | 'rp' | 'rc'>;
 
 function levelMenu(anchor: HTMLElement, task: Levels, field: 'p' | 'c', set: (v: number | null) => void) {
@@ -543,7 +543,7 @@ function levelBadge(task: Levels, field: 'p' | 'c', set: ((v: number | null) => 
     cls += ' none';
   }
   if (!isP) title += ' · Modelo: ' + model(task.c);
-  // Sin permiso para cambiarla (feedback), solo se ve.
+  // Without permission to change it (feedback), it is read-only.
   const b = set
     ? el('button', { class: cls, title, onclick: (e: Event) => (e.stopPropagation(), levelMenu(e.currentTarget as HTMLElement, task, field, set)) }, text)
     : el('span', { class: cls + ' static', title }, text);
@@ -551,7 +551,7 @@ function levelBadge(task: Levels, field: 'p' | 'c', set: ((v: number | null) => 
   return b;
 }
 
-// ── Pintar ──
+// ── Rendering ──
 function commentBox(task: Task) {
   const input = el('textarea', { class: 'add', rows: 1, placeholder: 'Añadir comentario…' });
   const send = () => {
@@ -604,7 +604,7 @@ function taskItem(task: Task) {
       allowed('delete') ? deleteButton('Eliminar tarea', () => change('DELETE', '/tasks/' + task.id)) : null,
     ),
   );
-  // Proyecto compartido: quién la está editando ahora y quién la acaba de cambiar.
+  // Shared project: who is editing it now and who just changed it.
   const editors = online.filter((o) => o.client === 'web' && o.editing === task.id && !same(o.login, me?.login));
   const recent = live.get(task.id);
   const fresh = recent && recent.until > Date.now() ? recent : null;
@@ -639,16 +639,16 @@ function taskItem(task: Task) {
   return li;
 }
 
-/** «Tú», «Claude», o quién (y de quién es el agente) en un proyecto compartido. */
+/** «Tú», «Claude», or who (and whose agent) in a shared project. */
 function commentAuthor(c: Comment) {
   const mine = isMe(c.login);
   if (c.author === 'agent') return mine || !isShared() ? 'Claude' : 'Claude de ' + whoOf(c.login);
   return mine ? 'Tú' : whoOf(c.login) ?? 'Tú';
 }
 
-/** Foto de GitHub; si no carga, la inicial. */
+/** GitHub photo; if it fails to load, the initial. */
 function avatar(login: string, size = 22) {
-  // Un color por persona, para distinguir dos iniciales iguales.
+  // One color per person, to tell two identical initials apart.
   const hue = [...login.toLowerCase()].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
   const fallback = () =>
     el('span', { class: 'avatar initial', title: login, style: `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.5)}px;background:hsl(${hue} 45% 52%)` }, login[0]?.toUpperCase() ?? '?');
@@ -664,9 +664,9 @@ const when = (ms: number) => {
   return today ? d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('es', { day: 'numeric', month: 'short' });
 };
 
-// ── Tarea nueva ──
-// «+ Añadir tarea» abre una tarea en blanco al final de la categoría, con P y C como las demás.
-// Enter o «+» la crean; ✕, Esc o salir sin escribir nada la descartan. Sobrevive a los repintados.
+// ── New task ──
+// «+ Añadir tarea» opens a blank task at the end of the category, with P and C like the others.
+// Enter or «+» creates it; ✕, Esc or leaving without typing discards it. It survives re-renders.
 interface Draft extends Levels {
   sectionId: number;
   text: string;
@@ -686,8 +686,8 @@ function createDraft() {
   const { sectionId, text, p, c } = draft;
   draft = null;
   if (!text.trim()) return render();
-  // La tarea nueva nace en el estado del filtro activo, para que se vea donde la añades.
-  // Con el rol feedback solo se proponen ideas.
+  // The new task starts in the active filter's status, so it shows where you add it.
+  // With the feedback role only ideas are proposed.
   change('POST', `/sections/${sectionId}/tasks`, { text: text.trim(), status: allowed('edit') ? filter ?? 'todo' : 'idea', p, c });
 }
 
@@ -697,14 +697,14 @@ function discardDraft() {
 }
 
 function draftItem(d: Draft) {
-  // Mismo texto que la tarea ya creada: el # que recibirá (el menor libre) delante y las líneas partidas igual.
+  // Same text as the created task: the # it will get (the lowest free one) in front and lines wrapped the same.
   const taken = new Set(detail?.sections.flatMap((s) => s.tasks.map((t) => t.number)));
   let next = 1;
   while (taken.has(next)) next++;
   const { box, input } = taskTextarea(next, d.text, 'draft-input', 'Escribe la tarea…');
   box.classList.add('draft-text');
   const plus = el('button', { class: 'add-btn' + (d.text.trim() ? ' ready' : ''), type: 'button', title: 'Crear tarea', onclick: createDraft }, '+');
-  // Que pulsar el «+» no quite el foco al texto (si no, contaría como salir).
+  // Pressing «+» must not take focus from the text (otherwise it would count as leaving).
   plus.addEventListener('pointerdown', (e) => e.preventDefault());
   const cancel = el('button', { class: 'icon del', type: 'button', title: 'Descartar', onclick: discardDraft }, '✕');
   cancel.addEventListener('pointerdown', (e) => e.preventDefault());
@@ -714,16 +714,16 @@ function draftItem(d: Draft) {
   });
   input.addEventListener('keydown', (e) => {
     if (e.isComposing) return;
-    // En el móvil, Intro también crea (alta rápida); Mayús+Intro parte la línea.
+    // On mobile, Enter also creates (quick add); Shift+Enter breaks the line.
     if (e.key === 'Enter' && !e.shiftKey) e.preventDefault(), createDraft();
     else if (e.key === 'Escape') discardDraft();
   });
-  // Al salir: si hay texto se crea; si no, se descarta. Elegir P o C no cuenta como salir.
+  // On leaving: if there is text it is created; otherwise discarded. Picking P or C does not count as leaving.
   input.addEventListener('blur', () =>
     setTimeout(() => {
-      // Cambiar de ventana o de app no cuenta: al volver sigue a medio escribir.
+      // Switching window or app does not count: on return it is still half-typed.
       if (draft !== d || menu || document.activeElement === input || !document.hasFocus() || document.hidden) return;
-      if (document.querySelector('.draft-input') !== input) return; // ya se repintó
+      if (document.querySelector('.draft-input') !== input) return; // already re-rendered
       createDraft();
     }, 150),
   );
@@ -744,7 +744,7 @@ function draftItem(d: Draft) {
       el(
         'div',
         { class: 'actions' },
-        // Hueco de 💬, para que las líneas se partan donde lo harán al crearla.
+        // Space for 💬, so lines wrap where they will once created.
         el('span', { class: 'icon draft-space', 'aria-hidden': 'true' }, '💬'),
         cancel,
       ),
@@ -761,7 +761,7 @@ function addTaskRow(section: Section, status: Status) {
   );
 }
 
-/** El «+» de una fila de alta: crea al pulsarlo, y se ilumina solo cuando hay algo escrito. */
+/** The «+» of an add row: creates on press, and lights up only when something is typed. */
 function addButton(input: HTMLInputElement, create: () => void, title: string) {
   const button = el('button', { class: 'add-btn' + (input.value.trim() ? ' ready' : ''), type: 'button', title, onclick: create }, '+');
   input.addEventListener('input', () => button.classList.toggle('ready', !!input.value.trim()));
@@ -770,7 +770,7 @@ function addButton(input: HTMLInputElement, create: () => void, title: string) {
 
 
 const progressBar = (counts: Counts) => {
-  // Las ideas aún no son trabajo: no cuentan en el progreso.
+  // Ideas are not work yet: they do not count toward progress.
   const total = counts.todo + counts.doing + counts.done + counts.archived || 1;
   return (['archived', 'done', 'doing'] as Status[]).map((s) =>
     el('span', { style: `width:${(100 * counts[s]) / total}%;background:var(--${s === 'archived' ? 'done' : s})`, title: STATUS_LABEL[s] + ': ' + counts[s] }),
@@ -779,15 +779,15 @@ const progressBar = (counts: Counts) => {
 
 const KIND_LABEL: Record<ProjectKind, string> = { code: 'Código', life: 'Personal' };
 
-// ── Portada: buscar proyectos ──
-// La lupa abre un campo que filtra al escribir (nombre, id, repo y contexto), sin tildes ni mayúsculas.
+// ── Home page: search projects ──
+// The magnifier opens a field that filters as you type (name, id, repo and context), ignoring accents and case.
 let query = '';
 const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const searchMatches = (p: ProjectSummary) => {
   const q = fold(query.trim());
   return !q || [p.name, p.id, p.repo ?? '', p.description ?? ''].some((f) => fold(f).includes(q));
 };
-/** El nombre con lo buscado resaltado (las letras se cuentan sobre el texto sin tildes, que mide lo mismo). */
+/** The name with the search highlighted (letters are counted on the accent-free text, which has the same length). */
 function highlight(name: string): Child[] {
   const q = fold(query.trim());
   const at = q ? fold(name).indexOf(q) : -1;
@@ -815,13 +815,13 @@ $('search-input').addEventListener('input', (e) => {
 });
 $('search-input').addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeSearch();
-  // Intro abre el primer proyecto que coincide.
+  // Enter opens the first matching project.
   if (e.key === 'Enter' && !e.isComposing) {
     const first = projects.find(searchMatches);
     if (first && query.trim()) go('/' + first.id);
   }
 });
-// «/» abre la búsqueda desde la portada.
+// «/» opens search from the home page.
 document.addEventListener('keydown', (e) => {
   if (e.key !== '/' || projectId || !$('login').hidden || e.metaKey || e.ctrlKey || e.altKey) return;
   if ((e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return;
@@ -829,7 +829,7 @@ document.addEventListener('keydown', (e) => {
   openSearch();
 });
 
-// ── Portada: proyectos ──
+// ── Home page: projects ──
 function renderHome() {
   const newInput = el('input', { class: 'add', placeholder: 'Nuevo proyecto…' });
   const kind = el('select', { title: 'Tipo de proyecto' }, el('option', { value: 'code' }, 'Código'), el('option', { value: 'life' }, 'Personal'));
@@ -855,7 +855,7 @@ function renderHome() {
           p.members.length ? sharedBadge(p.members) : null,
           el('span', { class: 'kind' }, p.repo ?? KIND_LABEL[p.kind]),
           p.role !== 'owner' || !me?.owner ? el('span', { class: 'role-tag', title: ROLE_HELP[p.role] }, ROLE_LABEL[p.role]) : null,
-          // Editar: admin o propietario. Borrar: propietario.
+          // Edit: admin or owner. Delete: owner.
           can(p.role, 'manage') ? el('button', { class: 'icon', title: 'Editar proyecto', onclick: (e: Event) => (e.stopPropagation(), projectDialog(p)) }, '✎') : null,
           can(p.role, 'destroy') ? deleteButton(`Eliminar el proyecto y sus ${STATUSES.reduce((n, s) => n + p.counts[s], 0)} tareas`, () => change('DELETE', '/projects/' + p.id)) : null,
         ),
@@ -867,19 +867,19 @@ function renderHome() {
   );
 }
 
-/** Todos los del proyecto: el dueño y los miembros con su rol. */
+/** Everyone in the project: the owner and members with their role. */
 const everyone = (members: Member[]): Member[] => [{ login: me?.ownerLogin ?? '', role: 'owner' as Role }, ...members].filter((m) => m.login);
 const describe = (m: Member) => m.login + (same(m.login, me?.ownerLogin) ? ' (dueño)' : ' (' + ROLE_LABEL[m.role] + ')');
 
-/** «Compartido» en la tarjeta del proyecto: las fotos de quien lo comparte. */
+/** «Compartido» on the project card: photos of who shares it. */
 function sharedBadge(members: Member[]) {
   const all = everyone(members).filter((m) => !same(m.login, me?.login));
   return el('span', { class: 'shared', title: 'Compartido: ' + everyone(members).map(describe).join(', ') }, all.slice(0, 4).map((m) => avatar(m.login, 18)), all.length > 4 ? '+' + (all.length - 4) : null);
 }
 
-/** Quién hay en el proyecto y quién está ahora (en la web o con su agente). */
+/** Who is in the project and who is here now (on the web or through their agent). */
 function people(members: Member[]) {
-  // Los demás (tú ya sabes que estás).
+  // The others (you already know you are here).
   const all = everyone(members).filter((m) => !same(m.login, me?.login)).map((m) => m.login);
   return el(
     'div',
@@ -908,7 +908,7 @@ function renderHeader(d: ProjectDetail) {
     project.repo ? el('a', { href: 'https://github.com/' + project.repo, target: '_blank', rel: 'noreferrer' }, project.repo) : null,
     d.role && !me?.owner ? el('span', { class: 'role-tag', title: ROLE_HELP[d.role] }, 'Tu rol: ' + ROLE_LABEL[d.role]) : null,
     allowed('manage') ? el('button', { class: 'icon', title: 'Editar proyecto', onclick: () => projectDialog(project) }, '✎ Editar') : null,
-    // Compartir: admin o propietario. Los demás ven quién está en el proyecto.
+    // Sharing: admin or owner. Others see who is in the project.
     allowed('share') || d.members?.length
       ? el('button', { class: 'icon', title: allowed('share') ? 'Compartir con amigos' : 'Quién está en el proyecto', onclick: () => shareDialog(project.id, project.name) }, allowed('share') ? (d.members?.length ? '👥 Compartido' : '👥 Compartir') : '👥 Personas')
       : null,
@@ -928,7 +928,7 @@ function render() {
   const counts = emptyCounts();
   for (const t of all) counts[t.status]++;
 
-  // Resumen y filtro
+  // Summary and filter
   $('stats').replaceChildren(
     el('button', { class: 'chip' + (filter === null ? ' on' : ''), onclick: () => ((filter = null), render()) }, 'Todas ', el('b', {}, String(counts.todo + counts.doing))),
     ...STATUSES.map((s) =>
@@ -938,9 +938,9 @@ function render() {
   $('bar').replaceChildren(...progressBar(counts));
   renderTools();
 
-  // Categorías: en «Todas», todas con sus tareas abiertas y sus ideas; en cada estado, las que tienen alguna tarea
-  // de ese estado. Una vacía (sin tareas, o solo archivadas) sale también en el estado en el que se creó,
-  // para poder llenarla desde ahí. Se edita todo en cualquier filtro.
+  // Categories: in «Todas», all of them with their open tasks and ideas; in each status, those with a task
+  // in that status. An empty one (no tasks, or only archived) also shows in the status it was created in,
+  // so it can be filled from there. Everything is editable in any filter.
   const shown = (section: Section) =>
     section.tasks.filter((t) => (filter === null ? inAll(t) : t.status === filter) && matches(t)).sort(SORTS[view.sort][1]);
   const isEmpty = (section: Section) => section.tasks.every((t) => t.status === 'archived');
@@ -949,7 +949,7 @@ function render() {
   const sectionsBox = $('sections');
   const edit = allowed('edit');
   $('new-section').hidden = !edit;
-  // En Listo: archivar todo de una vez (lo que se ve con los filtros activos no importa: es todo lo que está en Listo).
+  // In Listo: archive all at once (what the active filters show does not matter: it is everything in Listo).
   const doneTotal = d.sections.reduce((n, s) => n + s.tasks.filter((t) => t.status === 'done').length, 0);
   sectionsBox.replaceChildren(
     ...(filter === 'done' && edit && doneTotal
@@ -974,7 +974,7 @@ function render() {
       const isFolded = folded.has(section.id);
       const toggle = () => {
         isFolded ? folded.delete(section.id) : folded.add(section.id);
-        // Al plegar (y al volver a desplegar) los comentarios de la categoría quedan cerrados.
+        // When folding (and unfolding again) the category's comments stay closed.
         section.tasks.forEach((t) => expanded.delete(t.id));
         rememberFolded();
         render();
@@ -1016,13 +1016,13 @@ function render() {
   if (draftFocused) focusDraft();
 }
 
-/** Pasa a Archivado todo lo que está en Listo (del proyecto o de una categoría). */
+/** Moves everything in Listo to Archivado (for the project or one category). */
 function archiveDone(sectionId?: number) {
   if (!projectId) return;
   change('POST', `/projects/${projectId}/archive-done`, sectionId ? { sectionId } : {});
 }
 
-// ── Filtrar: orden, prioridad, complejidad y autor ──
+// ── Filter: sort, priority, complexity and author ──
 function renderTools() {
   const n = activeFilters();
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -1054,7 +1054,7 @@ function renderTools() {
   );
 }
 
-// Sin prompt(): algunos navegadores (y apps instaladas) bloquean sus ventanas.
+// No prompt(): some browsers (and installed apps) block their dialogs.
 $('new-section').addEventListener('click', () => {
   const button = $('new-section');
   const input = el('input', { class: 'new-section', placeholder: 'Nombre de la categoría' });
@@ -1075,7 +1075,7 @@ $('new-section').addEventListener('click', () => {
   input.focus();
 });
 
-// ── Diálogos ──
+// ── Dialogs ──
 function dialog(...content: Child[]) {
   const box = el('div', { class: 'dialog', role: 'dialog' }, ...content);
   const overlay = el('div', { class: 'overlay' }, box);
@@ -1126,10 +1126,10 @@ function projectDialog(p: { id: string; name: string; kind: ProjectKind; repo: s
   name.focus();
 }
 
-/** Compartir un proyecto: el dueño añade amigos por su usuario de GitHub y los puede quitar. */
+/** Share a project: the owner adds friends by GitHub username and can remove them. */
 /**
- * Compartir un proyecto: añadir amigos por su usuario de GitHub con un rol, cambiarlo o quitarlos.
- * Admin o propietario (el admin, solo con roles hasta admin). Los demás solo ven quién está.
+ * Share a project: add friends by GitHub username with a role, change it or remove them.
+ * Admin or owner (admin only with roles up to admin). Others only see who is in it.
  */
 async function shareDialog(id: string, name: string) {
   let members: Member[] = [];
@@ -1205,16 +1205,16 @@ async function shareDialog(id: string, name: string) {
 }
 
 /**
- * Ajustes del dueño: qué modelo de Claude (y con qué esfuerzo) resuelve cada complejidad.
- * Una tarjeta por complejidad con lo elegido; al abrirla, primero el modelo y, ya elegido, su esfuerzo a la derecha.
- * Cada elección se guarda al momento.
+ * Owner settings: which Claude model (and with what effort) handles each complexity.
+ * One card per complexity with the current choice; opening it shows the model first and, once picked, its effort to the right.
+ * Each choice is saved immediately.
  */
 function settingsDialog() {
   if (!me) return;
   const choices = structuredClone(me.models);
   let open: ComplexityKey | null = null;
-  let picked: string | null = null; // modelo elegido en la tarjeta abierta, a falta del esfuerzo
-  let older = false; // mostrar también los modelos anteriores
+  let picked: string | null = null; // model picked in the open card, effort still pending
+  let older = false; // also show older models
   const error = el('p', { class: 'error' });
   const list = el('div', { class: 'models' });
   const name = (id: string) => CLAUDE_MODELS.find((m) => m.id === id)?.name ?? id;
@@ -1278,7 +1278,7 @@ function settingsDialog() {
               models.map((m) => option(m.name, m.id === model, () => ((picked = m.id), paint()))),
               older ? null : option('Más modelos…', false, () => ((older = true), paint()), ' more'),
             ),
-            // El esfuerzo aparece a la derecha al elegir el modelo (también si es el mismo que ya tenía).
+            // The effort appears to the right on picking the model (also if it is the same as before).
             picked
               ? el(
                   'div',
@@ -1336,9 +1336,9 @@ $('logout-btn').addEventListener('click', async () => {
   showLogin();
 });
 
-// ── Arrastrar tareas ──
-// Ratón: pulsar y mover. Táctil: mantener pulsado un momento y mover (así el desplazamiento normal sigue funcionando).
-// Al soltar entre dos tareas, los # se reparten para que el orden visible quede ascendente (o descendente).
+// ── Dragging tasks ──
+// Mouse: press and move. Touch: long-press briefly and move (so normal scrolling still works).
+// On dropping between two tasks, the #s are redistributed so the visible order stays ascending (or descending).
 interface Drag {
   taskId: number;
   li: HTMLElement;
@@ -1366,16 +1366,16 @@ window.addEventListener('pointermove', (e) => {
   if (pending && !drag) {
     const moved = Math.hypot(e.clientX - pending.e.clientX, e.clientY - pending.e.clientY);
     if (pending.e.pointerType === 'mouse' && moved > 6) startDrag(e, pending.li);
-    else if (pending.e.pointerType !== 'mouse' && moved > 10) cancelPending(); // estaba desplazando la página
+    else if (pending.e.pointerType !== 'mouse' && moved > 10) cancelPending(); // was scrolling the page
   }
   if (drag) moveDrag(e);
 });
 window.addEventListener('pointerup', () => (drag ? endDrag(true) : cancelPending()));
 window.addEventListener('pointercancel', () => (drag ? endDrag(false) : cancelPending()));
 window.addEventListener('keydown', (e) => e.key === 'Escape' && drag && endDrag(false));
-// Mientras se arrastra con el dedo, la página no se desplaza.
+// While dragging with a finger, the page does not scroll.
 window.addEventListener('touchmove', (e) => drag && e.preventDefault(), { passive: false });
-// El clic que llega al soltar no debe abrir la edición del texto.
+// The click that arrives on drop must not open text editing.
 document.addEventListener('click', (e) => {
   if (!suppressClick) return;
   suppressClick = false;
@@ -1407,7 +1407,7 @@ function startDrag(e: PointerEvent, li: HTMLElement) {
 function moveDrag(e: PointerEvent) {
   if (!drag) return;
   drag.ghost.style.top = e.clientY - drag.offsetY + 'px';
-  // Desplaza la página si te acercas al borde.
+  // Scrolls the page when you get near the edge.
   const edge = 60;
   if (e.clientY < edge) window.scrollBy(0, -12);
   else if (e.clientY > window.innerHeight - edge) window.scrollBy(0, 12);
@@ -1424,7 +1424,7 @@ function moveDrag(e: PointerEvent) {
   document.querySelector('.drop-target')?.classList.remove('drop-target');
   card.classList.add('drop-target');
   if (over === li) {
-    // Sobre sí misma: se queda donde estaba.
+    // Over itself: stays where it was.
     marker.remove();
     drag.target = null;
   } else if (over && numberOrder()) {
@@ -1432,16 +1432,16 @@ function moveDrag(e: PointerEvent) {
     const above = e.clientY < r.top + r.height / 2;
     if (above) over.before(marker);
     else over.after(marker);
-    // En orden descendente, «encima» en la lista es un # mayor.
+    // In descending order, «above» in the list is a higher #.
     drag.target = { sectionId, anchor: { id: Number(over.dataset.taskId), place: above === asc ? 'before' : 'after' } };
   } else if (numberOrder()) {
-    // Dentro de la categoría pero fuera de sus tareas: al final de lo que se ve.
+    // Inside the category but outside its tasks: at the end of what is shown.
     const last = [...card.querySelectorAll<HTMLElement>('li.task[data-task-id]')].filter((x) => x !== li).at(-1);
     if (list) list.append(marker);
     else marker.remove();
     drag.target = last ? { sectionId, anchor: { id: Number(last.dataset.taskId), place: asc ? 'after' : 'before' } } : { sectionId };
   } else {
-    // Ordenadas por otra cosa: solo cambia de categoría y conserva su #.
+    // Sorted by something else: only changes category and keeps its #.
     marker.remove();
     drag.target = sectionId === home ? null : { sectionId };
   }

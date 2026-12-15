@@ -1,11 +1,11 @@
-// Genera los iconos de la app (web/public): un check blanco sobre un cuadrado azul. Sin dependencias.
+// Generates the app icons (web/public): a white check on a blue square. No dependencies.
 //   node scripts/icons.mjs
 
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 
 const BG = [47, 111, 214];
-// Check en coordenadas 0–1.
+// Check in 0–1 coordinates.
 const CHECK = [
   [0.28, 0.52],
   [0.44, 0.67],
@@ -20,7 +20,7 @@ function distToSegment(px, py, [ax, ay], [bx, by]) {
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
 
-/** Cobertura 0–1 del píxel (supermuestreo 4×4). `radius`: esquinas redondeadas (0 = icono «maskable» a sangre). */
+/** 0–1 pixel coverage (4×4 supersampling). `radius`: rounded corners (0 = full-bleed «maskable» icon). */
 function pixel(x, y, size, radius) {
   let bg = 0;
   let fg = 0;

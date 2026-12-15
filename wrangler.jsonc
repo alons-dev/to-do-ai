@@ -3,7 +3,7 @@
 	"name": "todo-ai",
 	"main": "src/worker/index.ts",
 	"compatibility_date": "2026-10-01",
-	// global_fetch_strictly_public: lo exige el login de los conectores (documentos de metadatos de cliente).
+	// global_fetch_strictly_public: required by the connector login (client metadata documents).
 	"compatibility_flags": [
 		"nodejs_compat",
 		"global_fetch_strictly_public"
@@ -26,7 +26,7 @@
 			"/.well-known/*"
 		]
 	},
-	// Ids que creó el primer `wrangler deploy` (no son secretos).
+	// Ids created by the first `wrangler deploy` (not secrets).
 	"d1_databases": [
 		{
 			"binding": "DB",
@@ -42,7 +42,7 @@
 		}
 	],
 	"vars": {
-		// Única cuenta de GitHub que puede entrar.
+		// The only GitHub account that can sign in.
 		"ALLOWED_LOGIN": "alons-dev"
 	},
 	"observability": {

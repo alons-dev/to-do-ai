@@ -1,11 +1,11 @@
--- Proyectos (de código, con repo de GitHub opcional, o de vida), sus categorías, tareas y comentarios.
+-- Projects (code, with an optional GitHub repo, or life), their categories, tasks and comments.
 
 CREATE TABLE projects (
   id TEXT PRIMARY KEY,                       -- slug: colony-tracker
   name TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'code' CHECK (kind IN ('code', 'life')),
-  repo TEXT,                                 -- owner/name en GitHub
-  description TEXT,                          -- contexto para el agente
+  repo TEXT,                                 -- owner/name on GitHub
+  description TEXT,                          -- context for the agent
   position INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
@@ -19,7 +19,7 @@ CREATE TABLE sections (
 );
 CREATE INDEX sections_project ON sections(project_id, position);
 
--- p / c: prioridad y complejidad (0–3) que fija el dueño; rp / rc: sugerencias del agente.
+-- p / c: priority and complexity (0–3) set by the owner; rp / rc: the agent's suggestions.
 CREATE TABLE tasks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -46,7 +46,7 @@ CREATE TABLE comments (
 );
 CREATE INDEX comments_task ON comments(task_id);
 
--- Sesiones de la web (solo el hash del token).
+-- Web sessions (only the token hash).
 CREATE TABLE sessions (
   token_hash TEXT PRIMARY KEY,
   login TEXT NOT NULL,
@@ -54,7 +54,7 @@ CREATE TABLE sessions (
   expires_at INTEGER NOT NULL
 );
 
--- Contador global de cambios: la web lo consulta para recargar cuando algo cambia (p. ej. el agente).
+-- Global change counter: the web polls it to reload when something changes (e.g. the agent).
 CREATE TABLE meta (
   key TEXT PRIMARY KEY,
   value INTEGER NOT NULL

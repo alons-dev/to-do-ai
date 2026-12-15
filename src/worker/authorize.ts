@@ -1,4 +1,4 @@
-// Permiso para conectar un cliente MCP (Claude, Claude Code…): pide la sesión de la web y confirmación.
+// Consent to connect an MCP client (Claude, Claude Code…): requires the web session and confirmation.
 
 import { AuthorizationError, CimdFetchError, type ConsentDescription, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { currentLogin } from './auth';
@@ -26,7 +26,7 @@ function consentPage(d: ConsentDescription, handle: string, headers: Headers) {
   );
 }
 
-/** Tras «Conectar» el navegador vuelve a la app (claude.ai, o localhost en Claude Code): la CSP debe permitirlo. */
+/** After «Conectar» the browser returns to the app (claude.ai, or localhost for Claude Code): the CSP must allow it. */
 export function redirectSource(redirectUri: string) {
   const u = new URL(redirectUri);
   return u.protocol === 'http:' || u.protocol === 'https:' ? u.origin : u.protocol;

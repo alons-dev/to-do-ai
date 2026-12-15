@@ -1,6 +1,6 @@
-// Modelo compartido por el servidor (API y conector MCP), la web y los scripts.
+// Model shared by the server (API and MCP connector), the web and the scripts.
 
-/** idea: aún no está lista; pasa a Pendiente cuando lo esté. */
+/** idea: not ready yet; moves to Pendiente when it is. */
 export const STATUSES = ['idea', 'todo', 'doing', 'done', 'archived'] as const;
 export type Status = (typeof STATUSES)[number];
 export const STATUS_LABEL: Record<Status, string> = {
@@ -14,8 +14,8 @@ export const STATUS_LABEL: Record<Status, string> = {
 export const PRIORITY = ['Urgente', 'Alta', 'Media', 'Baja'];
 export const COMPLEXITY = ['Muy simple', 'Simple', 'Compleja', 'Muy compleja'];
 
-// ── Modelo con el que el agente resuelve cada tarea, según su complejidad ──
-// El dueño elige, para cada complejidad, un modelo de Claude y su esfuerzo (Ajustes).
+// ── Model the agent uses for each task, by its complexity ──
+// For each complexity the owner picks a Claude model and its effort (Ajustes).
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Effort = (typeof EFFORTS)[number];
@@ -25,11 +25,11 @@ const EFFORT_EN: Record<Effort, string> = { low: 'low', medium: 'medium', high: 
 export interface ClaudeModel {
   id: string;
   name: string;
-  /** Esfuerzo que usa si no se elige otro (null: no se sabe). */
+  /** Effort used when none is picked (null: unknown). */
   defaultEffort: Effort | null;
   current: boolean;
 }
-/** Modelos de Claude: los actuales primero (con su esfuerzo por defecto) y después los anteriores. */
+/** Claude models: current ones first (with their default effort), then older ones. */
 export const CLAUDE_MODELS: ClaudeModel[] = [
   { id: 'claude-fable-5-2', name: 'Fable 5.2', defaultEffort: 'high', current: true },
   { id: 'claude-opus-5-5', name: 'Opus 5.5', defaultEffort: 'medium', current: true },
@@ -54,10 +54,10 @@ export const CLAUDE_MODELS: ClaudeModel[] = [
 
 export interface ModelChoice {
   model: string;
-  /** null: el esfuerzo por defecto del modelo. */
+  /** null: the model's default effort. */
   effort: Effort | null;
 }
-/** Clave por complejidad: 'none' (sin c) y '0'…'3'. */
+/** Key per complexity: 'none' (no c) and '0'…'3'. */
 export const COMPLEXITY_KEYS = ['none', '0', '1', '2', '3'] as const;
 export type ComplexityKey = (typeof COMPLEXITY_KEYS)[number];
 export type ModelMap = Record<ComplexityKey, ModelChoice>;
@@ -70,16 +70,16 @@ export const DEFAULT_MODELS: ModelMap = {
 };
 export const complexityKey = (c: number | null): ComplexityKey => (c === null ? 'none' : (String(c) as ComplexityKey));
 const modelName = (id: string) => CLAUDE_MODELS.find((m) => m.id === id)?.name ?? id;
-/** «Opus 5.5 · esfuerzo alto». */
+/** «Opus 5.5 · esfuerzo alto» (as the web shows it). */
 export const modelLabel = (m: ModelChoice) => modelName(m.model) + (m.effort ? ` · esfuerzo ${EFFORT_LABEL[m.effort]}` : '');
-/** Para las instrucciones del agente: «Opus 5.5 (claude-opus-5-5), high effort». */
+/** For the agent's instructions: «Opus 5.5 (claude-opus-5-5), high effort». */
 export const modelLabelEn = (m: ModelChoice) => `${modelName(m.model)} (${m.model})${m.effort ? `, ${EFFORT_EN[m.effort]} effort` : ''}`;
 export const modelFor = (c: number | null, models: ModelMap = DEFAULT_MODELS) => modelLabel(models[complexityKey(c)] ?? DEFAULT_MODELS[complexityKey(c)]);
 
-// ── Roles en un proyecto compartido ──
-// owner: como el dueño en ese proyecto (también borrarlo). admin: todo menos borrar el proyecto; invita y quita
-// a quien tenga su rol o menos. editor: crea y cambia tareas, categorías y estados; no borra ni invita.
-// feedback: lo ve todo, pero solo puede proponer ideas.
+// ── Roles in a shared project ──
+// owner: like the owner in that project (can also delete it). admin: everything but deleting the project; invites and removes
+// anyone with their role or lower. editor: creates and changes tasks, categories and statuses; does not delete or invite.
+// feedback: sees everything, but can only propose ideas.
 export const ROLES = ['owner', 'admin', 'editor', 'feedback'] as const;
 export type Role = (typeof ROLES)[number];
 export const ROLE_LABEL: Record<Role, string> = { owner: 'Propietario', admin: 'Admin', editor: 'Editor', feedback: 'Feedback' };
@@ -90,11 +90,11 @@ export const ROLE_HELP: Record<Role, string> = {
   feedback: 'Lo ve todo; solo propone ideas',
 };
 const RANK: Record<Role, number> = { feedback: 0, editor: 1, admin: 2, owner: 3 };
-/** Lo que se puede hacer en un proyecto. */
+/** What can be done in a project. */
 export type Capability = 'idea' | 'edit' | 'delete' | 'manage' | 'share' | 'destroy';
 const NEEDS: Record<Capability, Role> = { idea: 'feedback', edit: 'editor', delete: 'admin', manage: 'admin', share: 'admin', destroy: 'owner' };
 export const can = (role: Role | null | undefined, cap: Capability) => !!role && RANK[role] >= RANK[NEEDS[cap]];
-/** ¿Puede `me` dar o quitar el rol `target`? El owner, cualquiera; el admin, hasta admin. */
+/** Can `me` grant or remove the `target` role? The owner, any; the admin, up to admin. */
 export const canAssign = (me: Role | null | undefined, target: Role) => can(me, 'share') && (me === 'owner' || RANK[target] <= RANK.admin);
 export interface Member {
   login: string;
@@ -107,16 +107,16 @@ export type ProjectKind = 'code' | 'life';
 export interface Comment {
   id: number;
   author: Author;
-  /** Quién lo escribió (o de quién es el agente). null en lo antiguo = el dueño. */
+  /** Who wrote it (or whose agent did). null on older items = the owner. */
   login?: string | null;
   text: string;
   createdAt: number;
 }
 
 export interface Task {
-  /** Clave interna (API de la web). */
+  /** Internal key (web API). */
   id: number;
-  /** Número visible por proyecto (#1, #2…); el de una tarea borrada se reutiliza. */
+  /** Visible number per project (#1, #2…); a deleted task's number is reused. */
   number: number;
   sectionId: number;
   text: string;
@@ -126,9 +126,9 @@ export interface Task {
   rp: number | null;
   rc: number | null;
   createdBy: Author;
-  /** Quién la creó (o de quién es el agente). null en lo antiguo = el dueño. */
+  /** Who created it (or whose agent did). null on older items = the owner. */
   createdLogin?: string | null;
-  /** Último cambio: `login` o `login/agent`. */
+  /** Last change: `login` or `login/agent`. */
   updatedBy?: string | null;
   createdAt: number;
   updatedAt: number;
@@ -139,7 +139,7 @@ export interface Section {
   id: number;
   name: string;
   position: number;
-  /** Estado del filtro en el que se creó desde la web: vacía, se ve ahí y en «Todas». */
+  /** Status filter it was created in from the web: while empty, it shows there and in «Todas». */
   status: Status | null;
   tasks: Task[];
 }
@@ -158,9 +158,9 @@ export interface Project {
 export type Counts = Record<Status, number>;
 export interface ProjectSummary extends Project {
   counts: Counts;
-  /** Con quién está compartido (usuarios de GitHub) y con qué rol. */
+  /** Who it is shared with (GitHub users) and with which role. */
   members: Member[];
-  /** Mi rol en el proyecto ('owner' para el dueño). */
+  /** My role in the project ('owner' for the owner). */
   role: Role;
 }
 export interface ProjectDetail {
@@ -170,7 +170,7 @@ export interface ProjectDetail {
   role?: Role;
 }
 
-/** Quién está ahora en un proyecto: en la web (y qué tarea edita) o con su agente. */
+/** Who is in a project right now: on the web (and which task they edit) or through their agent. */
 export interface Presence {
   login: string;
   client: 'web' | 'agent';
@@ -178,20 +178,20 @@ export interface Presence {
   seenAt: number;
 }
 
-/** `updated_by` → quién y si fue su agente. */
+/** `updated_by` → who, and whether it was their agent. */
 export function parseActor(v: string | null | undefined): { login: string | null; agent: boolean } {
   if (!v) return { login: null, agent: false };
   const agent = v.endsWith('/agent');
   return { login: agent ? v.slice(0, -6) : v, agent };
 }
 
-/** Usuario de GitHub válido. */
+/** Valid GitHub username. */
 export const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 
 export const emptyCounts = (): Counts => ({ idea: 0, todo: 0, doing: 0, done: 0, archived: 0 });
 
-/** Identificador legible a partir del nombre, sin repetir los que ya existen. */
-/** Rutas de la app: un proyecto no puede tener estos ids (su lista está en /<id>). */
+/** Readable id from the name, without repeating existing ones. */
+/** App routes: a project cannot have these ids (its list lives at /<id>). */
 export const RESERVED_IDS = ['api', 'auth', 'authorize', 'oauth', 'mcp', 'assets', 'index', 'icon', 'favicon', 'robots', 'manifest'];
 
 export function slug(name: string, taken: Iterable<string>): string {
@@ -203,16 +203,16 @@ export function slug(name: string, taken: Iterable<string>): string {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 40) || 'proyecto';
-  // La lista de un proyecto vive en /<id>: no puede llamarse como una ruta de la app.
+  // A project's list lives at /<id>: it cannot be named like an app route.
   const used = new Set([...taken, ...RESERVED_IDS]);
   let id = base;
   for (let i = 2; used.has(id); i++) id = `${base}-${i}`;
   return id;
 }
 
-// ─── Markdown (importar listas antiguas y dar contexto al agente) ────────────
-// Tarea: `- [s] texto <!-- p=1 c=2 rp=1 rc=2 -->`; s: '?' idea · ' ' pendiente · '~' en progreso · 'x' listo · 'a' archivado.
-// Comentarios: líneas sangradas `  - texto`; los que empiezan por `Claude:` son del agente.
+// ─── Markdown (import old lists and give context to the agent) ──────────────
+// Task: `- [s] text <!-- p=1 c=2 rp=1 rc=2 -->`; s: '?' idea · ' ' todo · '~' doing · 'x' done · 'a' archived.
+// Comments: indented lines `  - text`; those starting with `Claude:` are the agent's.
 
 const FROM_MARK: Record<string, Status> = { '?': 'idea', ' ': 'todo', '': 'todo', '~': 'doing', x: 'done', a: 'archived', '-': 'archived' };
 const TO_MARK: Record<Status, string> = { idea: '?', todo: ' ', doing: '~', done: 'x', archived: 'a' };
@@ -277,7 +277,7 @@ export function parseMarkdown(md: string): ParsedDoc {
 
 const oneLine = (s: string) => s.replace(/\s*\n\s*/g, ' ').trim();
 
-/** El proyecto en Markdown: lo que lee el agente y lo que se exporta. */
+/** The project as Markdown: what the agent reads and what gets exported. */
 export function toMarkdown(
   { project, sections, members, role }: ProjectDetail,
   opts: { archived?: boolean; models?: boolean | ModelMap; owner?: string } = {},
@@ -294,7 +294,7 @@ export function toMarkdown(
     if (role && role !== 'owner') info.push(`tu rol: ${role}`);
   }
   const models = opts.models === true ? DEFAULT_MODELS : opts.models || null;
-  // En un proyecto compartido, cada comentario dice de quién es.
+  // In a shared project, each comment says who wrote it.
   const who = (c: Comment) => {
     const login = c.login ?? opts.owner;
     if (c.author === 'agent') return shared && login ? `Claude (@${login}): ` : 'Claude: ';

@@ -1,27 +1,27 @@
--- Compartir proyectos: el dueño (ALLOWED_LOGIN) los comparte con amigos por su usuario de GitHub.
--- Cada colaborador entra con su GitHub y conecta su propio Claude; solo ve los proyectos compartidos con él.
+-- Sharing projects: the owner (ALLOWED_LOGIN) shares them with friends by GitHub username.
+-- Each collaborator signs in with GitHub and connects their own Claude; they only see projects shared with them.
 
 CREATE TABLE project_members (
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  login TEXT NOT NULL,                       -- usuario de GitHub, en minúsculas
+  login TEXT NOT NULL,                       -- GitHub username, lowercase
   added_at INTEGER NOT NULL,
   PRIMARY KEY (project_id, login)
 );
 CREATE INDEX project_members_login ON project_members(login);
 
--- Quién está ahora en un proyecto: la web avisa cada pocos segundos y el conector en cada llamada.
--- No sube `meta.version`: no es un cambio de datos.
+-- Who is in a project right now: the web pings every few seconds and the connector on each call.
+-- Does not bump `meta.version`: it is not a data change.
 CREATE TABLE presence (
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   login TEXT NOT NULL,
   client TEXT NOT NULL CHECK (client IN ('web', 'agent')),
-  editing INTEGER,                           -- id de la tarea que está editando (solo la web)
+  editing INTEGER,                           -- id of the task being edited (web only)
   seen_at INTEGER NOT NULL,
   PRIMARY KEY (project_id, login, client)
 );
 
--- Autoría: quién creó o cambió por última vez una tarea, y quién escribió cada comentario.
--- `updated_by`: el login, o «login/agent» si lo hizo su agente. NULL en lo anterior = el dueño.
+-- Authorship: who created or last changed a task, and who wrote each comment.
+-- `updated_by`: the login, or «login/agent» if their agent did it. NULL on older rows = the owner.
 ALTER TABLE tasks ADD COLUMN created_login TEXT;
 ALTER TABLE tasks ADD COLUMN updated_by TEXT;
 ALTER TABLE comments ADD COLUMN login TEXT;

@@ -42,7 +42,7 @@ h1 { font-size: 20px; margin: 0; font-weight: 650; }
 .s-idea { --c: var(--idea); } .s-todo { --c: var(--todo); } .s-doing { --c: var(--doing); } .s-done { --c: var(--done); } .s-archived { --c: var(--archived); }
 .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; background: var(--c); }
 .dot.s-todo { background: transparent; box-shadow: inset 0 0 0 2px var(--c); }
-.dot.s-idea { background: transparent; border: 2px dashed var(--c); } /* idea: aún sin forma */
+.dot.s-idea { background: transparent; border: 2px dashed var(--c); } /* idea: not yet shaped */
 li.task.s-idea { border-left-style: dashed; }
 .kind { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
 
@@ -79,7 +79,7 @@ body:has(.drag-ghost) { cursor: grabbing; user-select: none; }
 .lvl.rec { background: transparent; border: 1px dashed var(--muted); color: var(--muted); font-weight: 500; }
 .lvl.none { opacity: .45; }
 .lvl.none:hover { opacity: 1; }
-.text { flex: 1; min-width: 0; cursor: text; overflow-wrap: anywhere; white-space: pre-wrap; } /* respeta los saltos de línea */
+.text { flex: 1; min-width: 0; cursor: text; overflow-wrap: anywhere; white-space: pre-wrap; } /* keeps line breaks */
 .task-id { color: var(--muted); font-size: 11.5px; margin-right: 4px; font-variant-numeric: tabular-nums; }
 .s-done .text, .s-archived .text { color: var(--muted); }
 .tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; color: var(--c); border: 1px solid var(--c); white-space: nowrap; margin-top: 2px; }
@@ -115,11 +115,11 @@ textarea.add { resize: none; field-sizing: content; min-height: 1.5em; max-heigh
 .add-trigger .add-btn { color: var(--accent); cursor: pointer; margin-right: -2px; }
 .add-trigger:hover .add-btn, .add-trigger:active .add-btn, .add-trigger:focus-visible .add-btn { color: #fff; background: var(--accent); }
 .add-trigger:hover { color: var(--text); }
-/* Tarea a medio crear: contorno azul hasta que se crea. */
+/* Task being created: blue outline until it is created. */
 li.task.draft { border-bottom: 0; }
 li.task.draft .row { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
-li.task.draft .add-btn { margin: -2px -5px -2px -7px; } /* mismo hueco que el botón de estado */
-/* Texto de tarea al crearla o editarla: mismo ancho, # delante y líneas partidas igual que al verla. */
+li.task.draft .add-btn { margin: -2px -5px -2px -7px; } /* same space as the status button */
+/* Task text while creating or editing it: same width, # in front and lines wrapped as when viewing it. */
 textarea.task-input { display: block; width: 100%; font: inherit; color: var(--text); background: transparent; border: 0; outline: none; padding: 0; margin: 0;
                       resize: none; overflow: hidden; field-sizing: content; overflow-wrap: anywhere; white-space: pre-wrap; }
 textarea.task-input::placeholder { color: var(--muted); }
@@ -169,7 +169,7 @@ li.task.draft .icon.del { visibility: visible; }
 .project-counts { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
 .project-counts span { display: inline-flex; align-items: center; gap: 6px; }
 .new-project { background: var(--card); border: 1px dashed var(--line); border-radius: 12px; }
-/* Entrada: sencilla, centrada, con lo justo para saber qué es. */
+/* Sign-in: simple, centered, with just enough to know what it is. */
 .login { max-width: 360px; margin: 9vh auto 0; padding: 32px 28px 26px; text-align: center; color: var(--muted);
          background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 12px 32px rgba(0,0,0,.05); }
 .login-logo { display: block; margin: 0 auto 14px; border-radius: 13px; }
@@ -185,7 +185,7 @@ li.task.draft .icon.del { visibility: visible; }
 body.logged-out header { display: none; }
 
 .header-right { display: flex; align-items: center; gap: 10px; }
-/* «Conectar Claude»: informativo, sin aspecto de botón que pida un clic. */
+/* «Conectar Claude»: informational, not looking like a button asking for a click. */
 .info-btn { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; padding: 2px 4px; color: var(--muted);
             font: inherit; font-size: 12px; cursor: pointer; border-radius: 6px; }
 .info-btn:hover { color: var(--text); }
@@ -206,7 +206,7 @@ body.logged-out header { display: none; }
 .copy { display: flex; gap: 6px; align-items: center; background: var(--hover); border-radius: 8px; padding: 6px 6px 6px 10px; }
 .copy code { flex: 1; background: none; padding: 0; }
 
-/* Pantallas táctiles: sin ratón no hay «hover», así que los botones se ven siempre. */
+/* Touch screens: without a mouse there is no hover, so buttons are always visible. */
 @media (hover: none) {
   .row .icon.del, .card-head .icon, .project-head .icon, .comment .icon { visibility: visible; }
   .icon { padding: 6px 8px; }
@@ -223,10 +223,10 @@ body.logged-out header { display: none; }
   input.edit, input.add, textarea.add, .search input, .add-row select, .dialog input, .dialog select, .dialog textarea { font-size: 16px; }
   .card-head { padding: 12px; }
   .details { padding-left: 12px; }
-  .wide { display: none; } /* en el móvil, solo el icono */
+  .wide { display: none; } /* on mobile, only the icon */
 }
 
-/* ── Proyectos compartidos ── */
+/* ── Shared projects ── */
 .avatar { display: inline-block; border-radius: 50%; flex: none; object-fit: cover; background: var(--line); vertical-align: middle; }
 .avatar.initial { display: inline-flex; align-items: center; justify-content: center; color: var(--card); background: var(--muted); font-weight: 650; }
 .shared { display: inline-flex; align-items: center; font-size: 11px; color: var(--muted); }
@@ -263,12 +263,12 @@ li.task.live > .row { animation: live-flash var(--live-ms, 6s) ease-out forwards
 .role-help { margin: 6px 0 4px; padding-left: 18px; font-size: 12.5px; color: var(--muted); display: grid; gap: 2px; }
 .role-help b { color: var(--text); font-weight: 600; }
 
-/* ── Listo: archivar todo ── */
+/* ── Listo: archive all ── */
 .bulk-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 10px 12px 10px 16px;
             border-radius: 12px; background: color-mix(in srgb, var(--done) 10%, var(--card)); border: 1px solid color-mix(in srgb, var(--done) 30%, var(--line));
             font-size: 13.5px; }
 
-/* ── Ajustes: modelos por complejidad ── */
+/* ── Settings: models by complexity ── */
 .settings-btn { display: inline-flex; align-items: center; padding: 4px 6px; }
 .models { display: grid; gap: 6px; margin: 12px 0 4px; }
 .model-card { border: 1px solid var(--line); border-radius: 11px; background: var(--card); overflow: hidden; }
@@ -291,7 +291,7 @@ li.task.live > .row { animation: live-flash var(--live-ms, 6s) ease-out forwards
 .pick.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); font-weight: 600; }
 .pick.more { color: var(--muted); font-size: 12.5px; }
 .dialog .role-select { width: auto; flex: none; padding: 4px 6px; background: var(--card); }
-/* Los botones de arriba a la derecha no bajan de línea aunque el subtítulo sea largo: es el subtítulo el que se parte. */
+/* The top-right buttons do not wrap even if the subtitle is long: the subtitle wraps instead. */
 header { flex-wrap: nowrap; }
 header > div:first-child { flex: 1; min-width: 0; }
 .header-right { flex: none; }

@@ -2,15 +2,15 @@ export interface Env {
   DB: D1Database;
   OAUTH_KV: KVNamespace;
   ASSETS: Fetcher;
-  /** El dueño: ve y gestiona todo. Los demás solo entran a los proyectos que les comparte. */
+  /** The owner: sees and manages everything. Others only access the projects shared with them. */
   ALLOWED_LOGIN: string;
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
-  /** Solo en local (.dev.vars): entra sin GitHub cuando la web se abre en localhost. */
+  /** Local only (.dev.vars): signs in without GitHub when the web is opened on localhost. */
   DEV_LOGIN?: string;
 }
 
-/** Lo que guarda el login del conector y recibe cada llamada a /mcp. */
+/** What the connector login stores and each call to /mcp receives. */
 export interface AuthProps {
   login: string;
 }
@@ -19,8 +19,8 @@ const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;'
 export const escape = (value: string) => value.replace(/[&<>"']/g, (c) => ESCAPES[c]);
 
 /**
- * Página mínima para el login y el permiso del conector.
- * `formAction`: adónde puede ir el formulario; Chrome lo aplica también a la redirección que sigue al envío.
+ * Minimal page for the login and the connector consent.
+ * `formAction`: where the form may go; Chrome also applies it to the redirect that follows submission.
  */
 export function page(title: string, body: string, status = 200, headers: HeadersInit = {}, formAction = "'self'") {
   const h = new Headers(headers);

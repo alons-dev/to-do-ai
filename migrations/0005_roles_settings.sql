@@ -1,8 +1,8 @@
--- Roles en los proyectos compartidos: owner, admin, editor y feedback.
--- Quien ya tenía un proyecto compartido sigue como editor (crea y cambia tareas, no borra ni invita).
+-- Roles in shared projects: owner, admin, editor and feedback.
+-- Anyone who already had a shared project stays as editor (creates and changes tasks, does not delete or invite).
 ALTER TABLE project_members ADD COLUMN role TEXT NOT NULL DEFAULT 'editor' CHECK (role IN ('owner', 'admin', 'editor', 'feedback'));
 
--- Ajustes del dueño (clave → JSON). De momento: el modelo y esfuerzo de cada complejidad.
+-- Owner settings (key → JSON). For now: the model and effort for each complexity.
 CREATE TABLE settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL,

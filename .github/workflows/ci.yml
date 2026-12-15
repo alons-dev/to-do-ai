@@ -22,12 +22,12 @@ jobs:
       - run: npm test
       - run: npm run build:web
 
-  # Publica en Cloudflare solo al subir a main y si `check` pasa.
+  # Deploys to Cloudflare only on push to main and if `check` passes.
   deploy:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    # Un despliegue cada vez; si llega otro push, espera a que acabe el anterior.
+    # One deploy at a time; if another push arrives, it waits for the previous one to finish.
     concurrency:
       group: deploy-production
       cancel-in-progress: false
@@ -43,10 +43,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # Primero el esquema: las migraciones solo añaden, así el código nuevo
-      # nunca arranca contra una base de datos sin migrar.
+      # Schema first: migrations only add, so new code never
+      # starts against an unmigrated database.
       - name: Migraciones D1
         run: npx wrangler d1 migrations apply todo-ai --remote
-      # `wrangler deploy` construye la web (build.command) antes de subir.
+      # `wrangler deploy` builds the web (build.command) before uploading.
       - name: Publicar el Worker
         run: npx wrangler deploy

@@ -1,7 +1,7 @@
-# Copia este archivo como .dev.vars (no se sube a git).
-# Entrar en local sin GitHub (solo funciona en localhost). Con /auth/login?as=usuario entras como
-# un colaborador (necesita tener algún proyecto compartido), para probar los proyectos compartidos.
+# Copy this file to .dev.vars (it is not committed to git).
+# Sign in locally without GitHub (only works on localhost). With /auth/login?as=username you sign in as
+# a collaborator (who needs at least one shared project), to test shared projects.
 DEV_LOGIN=alons-dev
-# Para probar el login real de GitHub en local, usa una OAuth App con callback http://localhost:8787/auth/callback:
+# To test the real GitHub login locally, use an OAuth App with callback http://localhost:8787/auth/callback:
 # GITHUB_CLIENT_ID=
 # GITHUB_CLIENT_SECRET=

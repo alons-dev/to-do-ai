@@ -1,5 +1,5 @@
-// Conector MCP: las herramientas con las que Claude (chat, móvil, Claude Code…) lee y actualiza las tareas.
-// Sin estado: cada petición crea su servidor y responde en JSON.
+// MCP connector: the tools Claude (chat, mobile, Claude Code…) uses to read and update tasks.
+// Stateless: each request creates its server and responds in JSON.
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -9,7 +9,7 @@ import { viewerFor } from './auth';
 import type { AuthProps, Env } from './env';
 import { Forbidden, NotFound, Store } from './store';
 
-/** Instrucciones del conector, con el modelo que el dueño ha elegido para cada complejidad. */
+/** Connector instructions, with the model the owner picked for each complexity. */
 export const instructions = (models: ModelMap = DEFAULT_MODELS) =>
   INSTRUCTIONS.replace(
     MODEL_LINE,
@@ -38,7 +38,7 @@ const taskRef = z.number().int().positive().describe('Task number within the pro
 const ok = (text: string) => ({ content: [{ type: 'text' as const, text }] });
 const fail = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
 
-/** Los errores esperados vuelven al agente como texto, no como fallo del servidor. */
+/** Expected errors go back to the agent as text, not as a server failure. */
 const safe =
   <A>(fn: (args: A) => Promise<ReturnType<typeof ok>>) =>
   async (args: A) => {
@@ -52,7 +52,7 @@ const safe =
 
 export function buildServer(store: Store, owner?: string, models: ModelMap = DEFAULT_MODELS) {
   const server = new McpServer({ name: 'todo-ai', version: '1.0.0' }, { instructions: instructions(models) });
-  /** El agente de este usuario está trabajando en el proyecto: lo ven los demás en la web. */
+  /** This user's agent is working on the project: others see it on the web. */
   const here = (projectId: string) => store.heartbeat(projectId, 'agent').catch(() => {});
 
   server.registerTool(
@@ -207,7 +207,7 @@ export function buildServer(store: Store, owner?: string, models: ModelMap = DEF
 export const mcpHandler = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext & { props: AuthProps }): Promise<Response> {
     const login = ctx.props?.login;
-    // El dueño, o un colaborador que aún tenga algún proyecto compartido.
+    // The owner, or a collaborator who still has a shared project.
     if (!login || !(await new Store(env.DB).canEnter(login, env.ALLOWED_LOGIN))) return new Response('Forbidden', { status: 403 });
     const store = new Store(env.DB, viewerFor(login, env, 'agent'));
     const server = buildServer(store, env.ALLOWED_LOGIN, await store.models());
