@@ -936,12 +936,14 @@ function render() {
   $('bar').replaceChildren(...progressBar(counts));
   renderTools();
 
-  // Categorías: en «Todas», todas con sus tareas abiertas (también las vacías, para poder llenarlas);
-  // en cada estado, solo las que tienen alguna tarea de ese estado. Se edita todo en cualquier filtro.
+  // Categorías: en «Todas», todas con sus tareas abiertas; en cada estado, las que tienen alguna tarea
+  // de ese estado. Las vacías (sin tareas, o solo archivadas) salen en todos los estados, para poder
+  // llenarlas desde donde se crearon; con búsqueda o filtros de etiquetas, no. Se edita todo en cualquier filtro.
   const shown = (section: Section) =>
     section.tasks.filter((t) => (filter === null ? isOpen(t) : t.status === filter) && matches(t)).sort(SORTS[view.sort][1]);
+  const isEmpty = (section: Section) => section.tasks.every((t) => t.status === 'archived');
   const narrowed = filter !== null || activeFilters() > 0;
-  const visible = d.sections.filter((s) => !narrowed || shown(s).length);
+  const visible = d.sections.filter((s) => !narrowed || shown(s).length || (!activeFilters() && isEmpty(s)));
   const sectionsBox = $('sections');
   const edit = allowed('edit');
   $('new-section').hidden = !edit;
@@ -1003,7 +1005,7 @@ function render() {
           'ul',
           {},
           tasks.map(taskItem),
-          draft?.sectionId === section.id ? draftItem(draft) : tasks.length ? null : el('li', { class: 'empty' }, 'Sin tareas abiertas.'),
+          draft?.sectionId === section.id ? draftItem(draft) : tasks.length ? null : el('li', { class: 'empty' }, filter === null ? 'Sin tareas abiertas.' : 'Sin tareas todavía.'),
         ),
         draft?.sectionId === section.id ? null : addTaskRow(section, allowed('edit') ? filter ?? 'todo' : 'idea'),
       );
