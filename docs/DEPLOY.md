@@ -1,6 +1,6 @@
 # Publicar TODO-AI (Cloudflare, gratis)
 
-Solo hace falta una vez. Después, cada `npm run deploy` publica la versión nueva.
+Solo hace falta una vez. Después, cada push a `main` publica la versión nueva (ver «Despliegue automático»); `npm run deploy` sigue sirviendo a mano.
 
 ## 1. Entrar en Cloudflare desde la terminal
 
@@ -50,6 +50,15 @@ En la web, pulsa **ⓘ Conectar Claude** (arriba a la derecha) y sigue los pasos
 
 - **Claude (web, escritorio y móvil):** Ajustes › Conectores › Añadir conector personalizado, con la URL `https://todo-ai.<tu-subdominio>.workers.dev/mcp`. Al conectar te pedirá entrar en TODO-AI y confirmar. Si lo añades en la web, también aparece en la app del móvil.
 - **Claude Code:** `claude mcp add --transport http todo-ai https://todo-ai.<tu-subdominio>.workers.dev/mcp`, y después `/mcp` para iniciar sesión.
+
+## Despliegue automático (GitHub Actions)
+
+`.github/workflows/ci.yml` pasa typecheck, tests y build en cada PR y push. En un push a `main`, si todo pasa, aplica las migraciones de D1 y publica el Worker. Necesita dos secretos en GitHub (**Settings › Secrets and variables › Actions**):
+
+- `CLOUDFLARE_API_TOKEN`: en Cloudflare, **My Profile › API Tokens › Create Token**, plantilla **Edit Cloudflare Workers**, añadiendo el permiso **Account › D1 › Edit**.
+- `CLOUDFLARE_ACCOUNT_ID`: el *Account ID* que sale en la portada de Workers & Pages.
+
+Los secretos del Worker (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`) siguen en Cloudflare: el despliegue no los toca.
 
 ## Límites del plan gratuito
 

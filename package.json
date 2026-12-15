@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "wrangler d1 migrations apply todo-ai --local && wrangler dev",
     "build:web": "vite build",
-    "deploy": "wrangler deploy && wrangler d1 migrations apply todo-ai --remote",
+    "deploy": "wrangler d1 migrations apply todo-ai --remote && wrangler deploy",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json",
     "test": "vitest run",
     "test:e2e": "node scripts/e2e.mjs",
