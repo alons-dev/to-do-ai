@@ -75,6 +75,10 @@ const routes: [string, RegExp, Handler][] = [
     await store.deleteTask(Number(params[0]));
     return json({ ok: true });
   }],
+  // Archive everything in Done at once: the whole project or one category.
+  ['POST', /^\/api\/projects\/([\w-]+)\/archive-done$/, async ({ store, request, params }) => {
+    return json({ archived: await store.archiveDone(params[0], (await body(request, archiveDoneInput)).sectionId) });
+  }],
 
   ['POST', /^\/api\/tasks\/(\d+)\/comments$/, async ({ store, request, params }) => {
     const { text } = await body(request, commentInput);
@@ -85,7 +89,7 @@ const routes: [string, RegExp, Handler][] = [
     return json({ ok: true });
   }],
 
-  // Sharing: only the owner adds or removes collaborators.
+  // Sharing: owners and admins add, change and remove collaborators (Store checks the role).
   ['GET', /^\/api\/projects\/([\w-]+)\/members$/, async ({ store, params }) => json(await store.members(params[0]))],
   ['POST', /^\/api\/projects\/([\w-]+)\/members$/, async ({ store, request, params, env }) => {
     const { login, role } = await body(request, memberInput);
@@ -95,10 +99,6 @@ const routes: [string, RegExp, Handler][] = [
   ['PATCH', /^\/api\/projects\/([\w-]+)\/members\/([\w-]+)$/, async ({ store, request, params, env }) => {
     await store.setRole(params[0], params[1], (await body(request, roleInput)).role, env.ALLOWED_LOGIN);
     return json({ ok: true });
-  }],
-  // Archive everything in Listo at once.
-  ['POST', /^\/api\/projects\/([\w-]+)\/archive-done$/, async ({ store, request, params }) => {
-    return json({ archived: await store.archiveDone(params[0], (await body(request, archiveDoneInput)).sectionId) });
   }],
   ['DELETE', /^\/api\/projects\/([\w-]+)\/members\/([\w-]+)$/, async ({ store, params }) => {
     await store.removeMember(params[0], params[1]);
@@ -119,11 +119,11 @@ const routes: [string, RegExp, Handler][] = [
 export async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.method !== 'GET') {
     // Against CSRF: the browser sends Origin on these requests and does not let another site send JSON without permission (CORS).
-    if (request.headers.get('Origin') !== url.origin) return error('Origen no permitido', 403);
-    if (!request.headers.get('Content-Type')?.startsWith('application/json')) return error('Solo JSON', 415);
+    if (request.headers.get('Origin') !== url.origin) return error('Origin not allowed', 403);
+    if (!request.headers.get('Content-Type')?.startsWith('application/json')) return error('JSON only', 415);
   }
   const login = await currentLogin(request, env);
-  if (!login) return error('Inicia sesión', 401);
+  if (!login) return error('Sign in first', 401);
 
   for (const [method, pattern, handler] of routes) {
     const m = url.pathname.match(pattern);
@@ -134,9 +134,9 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       if (e instanceof NotFound) return error(e.message, 404);
       if (e instanceof Forbidden) return error(e.message, 403);
       if (e instanceof z.ZodError) return error(e.issues.map((i) => i.message).join('; '), 400);
-      if (e instanceof SyntaxError) return error('JSON no válido', 400);
+      if (e instanceof SyntaxError) return error('Invalid JSON', 400);
       throw e;
     }
   }
-  return error('No encontrado', 404);
+  return error('Not found', 404);
 }

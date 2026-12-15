@@ -1,65 +1,76 @@
-# Publicar TODO-AI (Cloudflare, gratis)
+# Deploying TODO-AI (Cloudflare, free plan)
 
-Solo hace falta una vez. Después, cada push a `main` publica la versión nueva (ver «Despliegue automático»); `npm run deploy` sigue sirviendo a mano.
+You only do this once. After that, every push to `main` deploys the new version (see [Automatic deploys](#automatic-deploys-github-actions)), and `npm run deploy` still works by hand.
 
-## 1. Entrar en Cloudflare desde la terminal
+## 1. Make it yours
+
+If you forked the repo, edit [`wrangler.jsonc`](../wrangler.jsonc):
+
+- `vars.ALLOWED_LOGIN`: your GitHub username. This account is the owner: it sees and manages everything.
+- Remove `d1_databases[0].database_id` and `kv_namespaces[0].id`. They point to the original author's resources; without them, Wrangler creates yours on the first deploy.
+
+## 2. Sign in to Cloudflare from the terminal
 
 ```bash
 npx wrangler login
 ```
 
-Se abre el navegador para que autorices a Wrangler en tu cuenta de Cloudflare.
+A browser window opens so you can authorize Wrangler on your Cloudflare account.
 
-## 2. Primera publicación
+## 3. First deploy
 
 ```bash
 npm run deploy
 ```
 
-La primera vez, Wrangler crea la base de datos D1 `todo-ai` y el KV del conector, y te pregunta el subdominio `workers.dev` si aún no tienes uno. Al terminar enseña la URL, del estilo `https://todo-ai.<tu-subdominio>.workers.dev`. Después aplica las migraciones.
+The first time, Wrangler creates the `todo-ai` D1 database and the connector's KV namespace, and asks for a `workers.dev` subdomain if you don't have one yet. It ends by printing the URL, something like `https://todo-ai.<your-subdomain>.workers.dev`. Then it applies the migrations.
 
-## 3. Login con GitHub
+## 4. GitHub login
 
-1. En GitHub: **Settings › Developer settings › OAuth Apps › New OAuth App**.
+1. On GitHub: **Settings › Developer settings › OAuth Apps › New OAuth App**.
    - Application name: `TODO-AI`
-   - Homepage URL: `https://todo-ai.<tu-subdominio>.workers.dev`
-   - Authorization callback URL: `https://todo-ai.<tu-subdominio>.workers.dev/auth/callback`
-2. Copia el *Client ID* y genera un *Client secret*.
-3. Guárdalos como secretos del Worker (no van al repo):
+   - Homepage URL: `https://todo-ai.<your-subdomain>.workers.dev`
+   - Authorization callback URL: `https://todo-ai.<your-subdomain>.workers.dev/auth/callback`
+2. Copy the *Client ID* and generate a *Client secret*.
+3. Store them as Worker secrets (they never go in the repo):
 
 ```bash
 npx wrangler secret put GITHUB_CLIENT_ID
 npx wrangler secret put GITHUB_CLIENT_SECRET
 ```
 
-El dueño es la cuenta de `ALLOWED_LOGIN` en `wrangler.jsonc`. Las cuentas con las que compartas un proyecto entran con la misma OAuth App: no hay que configurar nada más.
+The accounts you share projects with sign in through the same OAuth App: there is nothing else to configure.
 
-## 4. Pasar tus listas
+## 5. Install it on your phone
+
+Open the URL on your phone, sign in with GitHub and choose **Add to Home Screen** (Android: menu ⋮ › Install app).
+
+## 6. Connect Claude
+
+In the web app, click **Connect Claude** (top right) and follow the steps:
+
+- **Claude (web, desktop and mobile):** *Settings › Connectors › Add custom connector*, with the URL `https://todo-ai.<your-subdomain>.workers.dev/mcp`. When connecting, it asks you to sign in to TODO-AI and approve. A connector added on the web also appears in the mobile app.
+- **Claude Code:** `claude mcp add --transport http todo-ai https://todo-ai.<your-subdomain>.workers.dev/mcp`, then `/mcp` to sign in.
+
+## 7. Bring your old lists (optional)
+
+If you keep to-dos in a Markdown checklist (`## Section` headings and `- [ ] task` items), import them:
 
 ```bash
-node scripts/import-md.mjs ../colony-tracker/TODO.md --name "Colony Tracker" --repo alons-dev/colony-tracker --remote
+npm run import-md -- path/to/TODO.md --name "My project" --repo your-user/your-repo --remote
 ```
 
-## 5. Instalar en el móvil
+Without `--remote` it imports into the local `npm run dev` database. See the format in [`src/shared/model.ts`](../src/shared/model.ts) (`parseMarkdown`).
 
-Abre la URL en el móvil, entra con GitHub y elige **Añadir a pantalla de inicio** (Android: menú ⋮ › Instalar app).
+## Automatic deploys (GitHub Actions)
 
-## 6. Conectar Claude
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs typecheck, tests and build on every pull request and push. On a push to `main`, if everything passes, it applies the D1 migrations and deploys the Worker. It needs two repository secrets (**Settings › Secrets and variables › Actions**):
 
-En la web, pulsa **ⓘ Conectar Claude** (arriba a la derecha) y sigue los pasos:
+- `CLOUDFLARE_API_TOKEN`: in Cloudflare, **My Profile › API Tokens › Create Token**, template **Edit Cloudflare Workers**, adding the **Account › D1 › Edit** permission.
+- `CLOUDFLARE_ACCOUNT_ID`: the *Account ID* shown on the Workers & Pages overview.
 
-- **Claude (web, escritorio y móvil):** Ajustes › Conectores › Añadir conector personalizado, con la URL `https://todo-ai.<tu-subdominio>.workers.dev/mcp`. Al conectar te pedirá entrar en TODO-AI y confirmar. Si lo añades en la web, también aparece en la app del móvil.
-- **Claude Code:** `claude mcp add --transport http todo-ai https://todo-ai.<tu-subdominio>.workers.dev/mcp`, y después `/mcp` para iniciar sesión.
+The Worker secrets (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`) stay in Cloudflare: the deploy doesn't touch them.
 
-## Despliegue automático (GitHub Actions)
+## Free plan limits
 
-`.github/workflows/ci.yml` pasa typecheck, tests y build en cada PR y push. En un push a `main`, si todo pasa, aplica las migraciones de D1 y publica el Worker. Necesita dos secretos en GitHub (**Settings › Secrets and variables › Actions**):
-
-- `CLOUDFLARE_API_TOKEN`: en Cloudflare, **My Profile › API Tokens › Create Token**, plantilla **Edit Cloudflare Workers**, añadiendo el permiso **Account › D1 › Edit**.
-- `CLOUDFLARE_ACCOUNT_ID`: el *Account ID* que sale en la portada de Workers & Pages.
-
-Los secretos del Worker (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`) siguen en Cloudflare: el despliegue no los toca.
-
-## Límites del plan gratuito
-
-Sobran para una persona y unos pocos amigos: 100 000 peticiones al día en Workers, 5 GB, 5 millones de lecturas y 100 000 filas escritas al día en D1, y 1000 escrituras diarias en KV (solo las usa el login del conector). La presencia en proyectos compartidos escribe una fila cada 15 s por pestaña abierta (unas 240 por hora).
+Plenty for one person and a few friends: 100,000 Worker requests a day; 5 GB, 5 million rows read and 100,000 rows written a day in D1; and 1,000 KV writes a day (only the connector login uses KV). Presence in shared projects writes one row every 15 seconds per open tab (about 240 an hour).

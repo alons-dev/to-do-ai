@@ -59,7 +59,7 @@ async function startSession(env: Env, login: string, next: string, extra: string
 }
 
 const denied = (message: string, status = 403) =>
-  page('Sin acceso', `<h1>Sin acceso</h1><p>${escape(message)}</p><div class="row"><a class="btn" href="/">Volver</a></div>`, status);
+  page('No access', `<h1>No access</h1><p>${escape(message)}</p><div class="row"><a class="btn" href="/">Back</a></div>`, status);
 
 export async function handleAuth(request: Request, env: Env, url: URL): Promise<Response> {
   if (url.pathname === '/auth/login' && request.method === 'GET') {
@@ -68,10 +68,10 @@ export async function handleAuth(request: Request, env: Env, url: URL): Promise<
       // Local only: `?as=username` signs in as a collaborator, to test shared projects.
       const as = url.searchParams.get('as');
       const login = as && GITHUB_LOGIN.test(as) ? as : env.DEV_LOGIN;
-      if (!(await new Store(env.DB).canEnter(login, env.ALLOWED_LOGIN))) return denied('Esta cuenta de GitHub no tiene acceso a TODO-AI.');
+      if (!(await new Store(env.DB).canEnter(login, env.ALLOWED_LOGIN))) return denied('This GitHub account has no access to TODO-AI.');
       return startSession(env, login, next);
     }
-    if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return denied('Falta configurar el login de GitHub (GITHUB_CLIENT_ID y GITHUB_CLIENT_SECRET).', 500);
+    if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return denied('GitHub login is not configured (GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET).', 500);
     const state = randomToken();
     const github = new URL('https://github.com/login/oauth/authorize');
     github.searchParams.set('client_id', env.GITHUB_CLIENT_ID);
@@ -89,7 +89,7 @@ export async function handleAuth(request: Request, env: Env, url: URL): Promise<
     const dot = saved.indexOf('.');
     const [state, next] = dot < 0 ? [saved, ''] : [saved.slice(0, dot), saved.slice(dot + 1)];
     const code = url.searchParams.get('code');
-    if (!state || state !== url.searchParams.get('state') || !code) return denied('El enlace de acceso caducó. Vuelve a intentarlo.', 400);
+    if (!state || state !== url.searchParams.get('state') || !code) return denied('The sign-in link expired. Please try again.', 400);
     const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -101,13 +101,13 @@ export async function handleAuth(request: Request, env: Env, url: URL): Promise<
       }),
     });
     const { access_token } = (await tokenRes.json()) as { access_token?: string };
-    if (!access_token) return denied('GitHub no confirmó el acceso. Vuelve a intentarlo.', 400);
+    if (!access_token) return denied('GitHub did not confirm the sign-in. Please try again.', 400);
     const userRes = await fetch('https://api.github.com/user', {
       headers: { Authorization: `Bearer ${access_token}`, Accept: 'application/vnd.github+json', 'User-Agent': 'todo-ai' },
     });
     const user = (await userRes.json()) as { login?: string };
     if (!user.login || !(await new Store(env.DB).canEnter(user.login, env.ALLOWED_LOGIN))) {
-      return denied('Esta cuenta de GitHub no tiene acceso a TODO-AI. Pide al dueño que comparta contigo un proyecto.');
+      return denied('This GitHub account has no access to TODO-AI. Ask the owner to share a project with you.');
     }
     return startSession(env, user.login, safeNext(decodeURIComponent(next ?? '')), [setCookie(LOGIN_COOKIE, '', 0)]);
   }

@@ -8,7 +8,7 @@ export const text = (max: number) => z.string().trim().min(1).max(max);
 export const repo = z
   .string()
   .trim()
-  .regex(/^[\w.-]+\/[\w.-]+$/, 'Usa el formato usuario/repositorio')
+  .regex(/^[\w.-]+\/[\w.-]+$/, 'Use the format user/repository')
   .nullable();
 
 export const projectInput = z.object({
@@ -20,7 +20,7 @@ export const projectInput = z.object({
 export const projectPatch = projectInput.partial();
 
 export const sectionInput = z.object({ name: text(80) });
-/** When creating a category, the status filter the web was on (without it, «Todas»). */
+/** When creating a category, the status filter the web was on (without it, «All»). */
 export const newSectionInput = sectionInput.extend({ status: z.enum(STATUSES).nullable().optional() });
 
 /** What the owner can change on a task from the web. */
@@ -51,19 +51,19 @@ export const memberInput = z.object({
     .string()
     .trim()
     .transform((v) => v.replace(/^https?:\/\/github\.com\//i, '').replace(/^@/, '').replace(/\/+$/, ''))
-    .pipe(z.string().regex(GITHUB_LOGIN, 'Usuario de GitHub no válido')),
+    .pipe(z.string().regex(GITHUB_LOGIN, 'Invalid GitHub username')),
 });
 /** Presence: the task being edited (internal id), if any. */
 export const presenceInput = z.object({ editing: z.number().int().positive().nullable().optional() });
 
 export const roleInput = z.object({ role: z.enum(ROLES) });
 
-/** Archive everything in Listo at once: the whole project or one category. */
+/** Archive everything in Done at once: the whole project or one category. */
 export const archiveDoneInput = z.object({ sectionId: z.number().int().positive().optional() });
 
 /** Model and effort for each complexity. */
 const modelChoice = z.object({
-  model: z.string().refine((id) => CLAUDE_MODELS.some((m) => m.id === id), 'Modelo desconocido'),
+  model: z.string().refine((id) => CLAUDE_MODELS.some((m) => m.id === id), 'Unknown model'),
   effort: z.enum(EFFORTS).nullable(),
 });
 export const modelsInput = z.object(Object.fromEntries(COMPLEXITY_KEYS.map((k) => [k, modelChoice])) as Record<(typeof COMPLEXITY_KEYS)[number], typeof modelChoice>);

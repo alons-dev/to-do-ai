@@ -185,7 +185,7 @@ li.task.draft .icon.del { visibility: visible; }
 body.logged-out header { display: none; }
 
 .header-right { display: flex; align-items: center; gap: 10px; }
-/* «Conectar Claude»: informational, not looking like a button asking for a click. */
+/* «Connect Claude»: informational, not looking like a button asking for a click. */
 .info-btn { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; padding: 2px 4px; color: var(--muted);
             font: inherit; font-size: 12px; cursor: pointer; border-radius: 6px; }
 .info-btn:hover { color: var(--text); }
@@ -263,7 +263,7 @@ li.task.live > .row { animation: live-flash var(--live-ms, 6s) ease-out forwards
 .role-help { margin: 6px 0 4px; padding-left: 18px; font-size: 12.5px; color: var(--muted); display: grid; gap: 2px; }
 .role-help b { color: var(--text); font-weight: 600; }
 
-/* ── Listo: archive all ── */
+/* ── Done: archive all ── */
 .bulk-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 10px 12px 10px 16px;
             border-radius: 12px; background: color-mix(in srgb, var(--done) 10%, var(--card)); border: 1px solid color-mix(in srgb, var(--done) 30%, var(--line));
             font-size: 13.5px; }

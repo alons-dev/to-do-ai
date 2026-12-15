@@ -1,5 +1,5 @@
-// Imports a TODO.md list (format of the old todo.mjs) as a new project.
-//   node scripts/import-md.mjs <TODO.md> --name "Colony Tracker" [--repo alons-dev/colony-tracker] [--kind code|life] [--remote]
+// Imports a Markdown checklist (`## Section` headings, `- [ ] task` items) as a new project.
+//   node scripts/import-md.mjs <TODO.md> --name "My project" [--repo user/repo] [--kind code|life] [--remote]
 // Without --remote it goes to the local `npm run dev` database. Uses the wrangler session (asks for no credentials).
 
 import { execFileSync } from 'node:child_process';
@@ -16,11 +16,11 @@ const { positionals, values } = parseArgs({
 });
 const [file] = positionals;
 if (!file || !values.name) {
-  console.error('Uso: node scripts/import-md.mjs <TODO.md> --name "Nombre" [--repo usuario/repo] [--kind code|life] [--remote]');
+  console.error('Usage: node scripts/import-md.mjs <TODO.md> --name "My project" [--repo user/repo] [--kind code|life] [--remote]');
   process.exit(1);
 }
-if (values.repo && !/^[\w.-]+\/[\w.-]+$/.test(values.repo)) throw new Error('--repo debe ser usuario/repositorio');
-if (!['code', 'life'].includes(values.kind)) throw new Error('--kind debe ser code o life');
+if (values.repo && !/^[\w.-]+\/[\w.-]+$/.test(values.repo)) throw new Error('--repo must be user/repo');
+if (!['code', 'life'].includes(values.kind)) throw new Error('--kind must be code or life');
 
 const doc = parseMarkdown(readFileSync(file, 'utf8'));
 const where = values.remote ? '--remote' : '--local';
@@ -57,4 +57,4 @@ try {
   rmSync(tmp, { force: true });
 }
 const tasks = doc.sections.reduce((n, s) => n + s.tasks.length, 0);
-console.log(`Importado «${values.name}» (id: ${id}): ${doc.sections.length} categorías y ${tasks} tareas (${values.remote ? 'remoto' : 'local'}).`);
+console.log(`Imported "${values.name}" (id: ${id}): ${doc.sections.length} categories and ${tasks} tasks (${values.remote ? 'remote' : 'local'}).`);

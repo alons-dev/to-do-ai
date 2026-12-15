@@ -2,7 +2,34 @@
   "name": "to-do-ai",
   "version": "1.0.0",
   "private": true,
-  "description": "TODO-AI: listas de tareas por proyecto que gestionáis tú y tus agentes de IA",
+  "description": "A simple, collaborative to-do board that Claude can work on through MCP. Runs free on Cloudflare Workers, D1 and KV.",
+  "license": "MIT",
+  "author": "alons-dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alons-dev/to-do-ai.git"
+  },
+  "homepage": "https://github.com/alons-dev/to-do-ai#readme",
+  "bugs": {
+    "url": "https://github.com/alons-dev/to-do-ai/issues"
+  },
+  "keywords": [
+    "todo",
+    "task-manager",
+    "kanban",
+    "mcp",
+    "model-context-protocol",
+    "claude",
+    "ai-agents",
+    "cloudflare-workers",
+    "cloudflare-d1",
+    "oauth",
+    "pwa",
+    "typescript"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
   "type": "module",
   "scripts": {
     "dev": "wrangler d1 migrations apply todo-ai --local && wrangler dev",

@@ -8,25 +8,25 @@ export const SCOPE = 'tasks';
 
 function consentPage(d: ConsentDescription, handle: string, headers: Headers) {
   const origin = d.clientDomain
-    ? `Publicado por <strong>${escape(d.clientDomain)}</strong>.`
-    : 'La app se registró sola: su nombre no está verificado.';
+    ? `Published by <strong>${escape(d.clientDomain)}</strong>.`
+    : 'The app registered itself: its name is not verified.';
   const local = d.redirectIsLoopback
-    ? '<p class="warn">El acceso irá a una app de este ordenador. Sigue solo si acabas de conectarla tú.</p>'
+    ? '<p class="warn">Access will go to an app on this computer. Continue only if you just connected it yourself.</p>'
     : '';
   return page(
-    'Conectar',
-    `<h1>¿Conectar ${escape(d.clientName)} con TODO-AI?</h1>
-<p>Podrá ver tus proyectos, crear tareas, comentar y cambiar estados.</p>
-<p>${origin} El acceso irá a <strong>${escape(d.redirectHost)}</strong>.</p>${local}
+    'Connect',
+    `<h1>Connect ${escape(d.clientName)} to TODO-AI?</h1>
+<p>It will be able to see your projects, create tasks, comment and change statuses.</p>
+<p>${origin} Access will go to <strong>${escape(d.redirectHost)}</strong>.</p>${local}
 <form method="post"><input type="hidden" name="handle" value="${escape(handle)}">
-<div class="row"><button name="decision" value="deny">Cancelar</button><button class="primary" name="decision" value="approve">Conectar</button></div></form>`,
+<div class="row"><button name="decision" value="deny">Cancel</button><button class="primary" name="decision" value="approve">Connect</button></div></form>`,
     200,
     headers,
     `'self' ${redirectSource(d.redirectUri)}`,
   );
 }
 
-/** After «Conectar» the browser returns to the app (claude.ai, or localhost for Claude Code): the CSP must allow it. */
+/** After «Connect» the browser returns to the app (claude.ai, or localhost for Claude Code): the CSP must allow it. */
 export function redirectSource(redirectUri: string) {
   const u = new URL(redirectUri);
   return u.protocol === 'http:' || u.protocol === 'https:' ? u.origin : u.protocol;
@@ -45,7 +45,7 @@ export async function handleAuthorize(request: Request, env: Env, url: URL, oaut
 
     if (request.method === 'POST') {
       const login = await currentLogin(request, env);
-      if (!login) return page('Sin sesión', '<h1>Sin sesión</h1><p>Entra en TODO-AI y vuelve a conectar desde la app.</p>', 401);
+      if (!login) return page('Signed out', '<h1>Signed out</h1><p>Sign in to TODO-AI and connect again from the app.</p>', 401);
       const form = await request.formData();
       const handle = String(form.get('handle') ?? '');
       if (form.get('decision') !== 'approve') {
@@ -67,8 +67,8 @@ export async function handleAuthorize(request: Request, env: Env, url: URL, oaut
   } catch (e) {
     if (e instanceof AuthorizationError && e.redirectTo) return Response.redirect(e.redirectTo, 302);
     if (e instanceof AuthorizationError || e instanceof CimdFetchError) {
-      const message = e instanceof AuthorizationError ? e.description : 'No se pudo verificar la app.';
-      return page('Error', `<h1>No se pudo conectar</h1><p>${escape(message ?? 'Petición no válida.')}</p>`, 400);
+      const message = e instanceof AuthorizationError ? e.description : 'The app could not be verified.';
+      return page('Error', `<h1>Could not connect</h1><p>${escape(message ?? 'Invalid request.')}</p>`, 400);
     }
     throw e;
   }

@@ -16,12 +16,12 @@ export interface Viewer {
 }
 
 const DENIED: Record<Capability, string> = {
-  idea: 'No puedes proponer ideas en este proyecto',
-  edit: 'Con el rol feedback solo puedes proponer ideas',
-  delete: 'Tu rol no permite borrar: hace falta admin o propietario',
-  manage: 'Solo un admin o propietario puede editar el proyecto',
-  share: 'Solo un admin o propietario puede compartir el proyecto',
-  destroy: 'Solo un propietario puede borrar el proyecto',
+  idea: 'You cannot propose ideas in this project',
+  edit: 'With the feedback role you can only propose ideas',
+  delete: 'Your role cannot delete: it takes admin or owner',
+  manage: 'Only an admin or owner can edit the project',
+  share: 'Only an admin or owner can share the project',
+  destroy: 'Only an owner can delete the project',
 };
 
 /** How long without a ping before no longer counting as present. */
@@ -136,7 +136,7 @@ export class Store {
   async check(projectId: string): Promise<Role> {
     if (!this.restricted) return 'owner';
     const role = (await this.sharedWithMe()).get(projectId);
-    if (!role) throw new NotFound('No existe ese proyecto');
+    if (!role) throw new NotFound('That project does not exist');
     return role;
   }
   /** Requires a permission in the project according to the role. */
@@ -146,7 +146,7 @@ export class Store {
     return role;
   }
   ownerOnly() {
-    if (this.restricted) throw new Forbidden('Solo el dueño puede hacer esto');
+    if (this.restricted) throw new Forbidden('Only the owner can do this');
   }
 
   private bump() {
@@ -197,7 +197,7 @@ export class Store {
       this.db.prepare('SELECT login, role FROM project_members WHERE project_id = ? ORDER BY added_at').bind(id),
     ]);
     const row = project.results[0] as unknown as ProjectRow | undefined;
-    if (!row) throw new NotFound('No existe ese proyecto');
+    if (!row) throw new NotFound('That project does not exist');
     const byTask = new Map<number, Comment[]>();
     for (const c of comments.results as unknown as CommentRow[]) {
       byTask.set(c.task_id, [...(byTask.get(c.task_id) ?? []), toComment(c)]);
@@ -214,7 +214,7 @@ export class Store {
     };
   }
 
-  /** Looks up by id or by name (case-insensitive), so the agent can say «Colony Tracker». */
+  /** Looks up by id or by name (case-insensitive), so the agent can say "My Project". */
   async resolveProject(ref: string): Promise<string> {
     const { results } = await this.db
       .prepare('SELECT id FROM projects WHERE id = ?1 OR lower(name) = lower(?1) ORDER BY id = ?1 DESC')
@@ -222,14 +222,14 @@ export class Store {
       .all<{ id: string }>();
     const mine = this.restricted ? await this.sharedWithMe() : null;
     if (mine) results.splice(0, results.length, ...results.filter((r) => mine.has(r.id)));
-    if (!results.length) throw new NotFound(`No existe el proyecto «${ref}». Usa list_projects para ver los que hay.`);
+    if (!results.length) throw new NotFound(`There is no project "${ref}". Use list_projects to see them.`);
     if (results.length > 1 && results[0].id !== ref.trim()) {
-      throw new NotFound(`Hay varios proyectos llamados «${ref}»: usa su id (${results.map((r) => r.id).join(', ')}).`);
+      throw new NotFound(`Several projects are called "${ref}": use the id (${results.map((r) => r.id).join(', ')}).`);
     }
     return results[0].id;
   }
 
-  async createProject(input: { name: string; kind: ProjectKind; repo?: string | null; description?: string | null }, firstSection = 'Tareas') {
+  async createProject(input: { name: string; kind: ProjectKind; repo?: string | null; description?: string | null }, firstSection = 'Tasks') {
     this.ownerOnly();
     const ids = await this.db.prepare('SELECT id FROM projects').all<{ id: string }>();
     const id = slug(input.name, ids.results.map((r) => r.id));
@@ -258,13 +258,13 @@ export class Store {
         .bind(...fields.map(([, v]) => v ?? null), now, id),
       this.bump(),
     ]);
-    if (!res.meta.changes) throw new NotFound('No existe ese proyecto');
+    if (!res.meta.changes) throw new NotFound('That project does not exist');
   }
 
   async deleteProject(id: string) {
     await this.need(id, 'destroy');
     const [res] = await this.db.batch([this.db.prepare('DELETE FROM projects WHERE id = ?').bind(id), this.bump()]);
-    if (!res.meta.changes) throw new NotFound('No existe ese proyecto');
+    if (!res.meta.changes) throw new NotFound('That project does not exist');
   }
 
   // ── Categories ──
@@ -301,14 +301,14 @@ export class Store {
       .prepare('SELECT id FROM sections WHERE project_id = ? ORDER BY position, id LIMIT 1')
       .bind(projectId)
       .first<number>('id');
-    return id ?? this.addSection(projectId, 'Tareas');
+    return id ?? this.addSection(projectId, 'Tasks');
   }
 
   private async sectionProject(id: number): Promise<string> {
     const projectId = await this.db.prepare('SELECT project_id FROM sections WHERE id = ?').bind(id).first<string>('project_id');
-    if (!projectId) throw new NotFound('No existe esa categoría');
+    if (!projectId) throw new NotFound('That category does not exist');
     await this.check(projectId).catch(() => {
-      throw new NotFound('No existe esa categoría');
+      throw new NotFound('That category does not exist');
     });
     return projectId;
   }
@@ -337,7 +337,7 @@ export class Store {
     const projectId = await this.sectionProject(sectionId);
     const role = await this.check(projectId);
     // feedback only proposes ideas.
-    if (!can(role, 'edit') && !(can(role, 'idea') && t.status === 'idea')) throw new Forbidden('Con el rol feedback solo puedes crear ideas (estado idea)');
+    if (!can(role, 'edit') && !(can(role, 'idea') && t.status === 'idea')) throw new Forbidden('With the feedback role you can only create ideas (status idea)');
     const now = Date.now();
     const [res] = await this.db.batch([
       this.db
@@ -360,7 +360,7 @@ export class Store {
   async taskId(projectId: string, number: number): Promise<number> {
     await this.check(projectId);
     const id = await this.db.prepare('SELECT id FROM tasks WHERE project_id = ? AND number = ?').bind(projectId, number).first<number>('id');
-    if (!id) throw new NotFound(`No existe la tarea #${number} en este proyecto`);
+    if (!id) throw new NotFound(`There is no task #${number} in this project`);
     return id;
   }
 
@@ -370,9 +370,9 @@ export class Store {
       this.db.prepare('SELECT * FROM comments WHERE task_id = ? ORDER BY id').bind(id),
     ]);
     const row = task.results[0] as unknown as (TaskRow & { section_name: string }) | undefined;
-    if (!row) throw new NotFound('No existe esa tarea');
+    if (!row) throw new NotFound('That task does not exist');
     await this.check(row.project_id).catch(() => {
-      throw new NotFound('No existe esa tarea');
+      throw new NotFound('That task does not exist');
     });
     return { ...toTask(row, (comments.results as unknown as CommentRow[]).map(toComment)), projectId: row.project_id, sectionName: row.section_name };
   }
@@ -381,7 +381,7 @@ export class Store {
     const current = await this.getTask(id);
     await this.need(current.projectId, 'edit');
     if (changes.sectionId !== undefined && (await this.sectionProject(changes.sectionId)) !== current.projectId) {
-      throw new NotFound('Esa categoría es de otro proyecto');
+      throw new NotFound('That category belongs to another project');
     }
     const columns: Record<keyof TaskChanges, string> = { text: 'text', status: 'status', p: 'p', c: 'c', rp: 'rp', rc: 'rc', sectionId: 'section_id' };
     const fields = (Object.keys(columns) as (keyof TaskChanges)[]).filter((k) => changes[k] !== undefined);
@@ -404,7 +404,7 @@ export class Store {
   async moveTask(id: number, sectionId: number, anchor?: { id: number; place: 'before' | 'after' }) {
     const task = await this.getTask(id);
     await this.need(task.projectId, 'edit');
-    if ((await this.sectionProject(sectionId)) !== task.projectId) throw new NotFound('Esa categoría es de otro proyecto');
+    if ((await this.sectionProject(sectionId)) !== task.projectId) throw new NotFound('That category belongs to another project');
     const { results: all } = await this.db
       .prepare('SELECT id, number FROM tasks WHERE project_id = ? ORDER BY number')
       .bind(task.projectId)
@@ -413,7 +413,7 @@ export class Store {
     if (anchor && anchor.id !== id) {
       const rest = all.filter((t) => t.id !== id);
       const at = rest.findIndex((t) => t.id === anchor.id);
-      if (at < 0) throw new NotFound('Esa tarea es de otro proyecto');
+      if (at < 0) throw new NotFound('That task belongs to another project');
       const order = [...rest];
       const to = anchor.place === 'before' ? at : at + 1;
       order.splice(to, 0, all.find((t) => t.id === id)!);
@@ -463,19 +463,19 @@ export class Store {
       .prepare('SELECT t.project_id FROM comments c JOIN tasks t ON t.id = c.task_id WHERE c.id = ?')
       .bind(id)
       .first<string>('project_id');
-    if (!projectId) throw new NotFound('No existe ese comentario');
+    if (!projectId) throw new NotFound('That comment does not exist');
     await this.check(projectId).catch(() => {
-      throw new NotFound('No existe ese comentario');
+      throw new NotFound('That comment does not exist');
     });
     await this.need(projectId, 'delete');
     const [res] = await this.db.batch([this.db.prepare('DELETE FROM comments WHERE id = ?').bind(id), this.bump()]);
-    if (!res.meta.changes) throw new NotFound('No existe ese comentario');
+    if (!res.meta.changes) throw new NotFound('That comment does not exist');
   }
 
-  /** Archives all tasks in Listo at once (whole project or one category). Returns how many. */
+  /** Archives all done tasks at once (whole project or one category). Returns how many. */
   async archiveDone(projectId: string, sectionId?: number): Promise<number> {
     await this.need(projectId, 'edit');
-    if (sectionId !== undefined && (await this.sectionProject(sectionId)) !== projectId) throw new NotFound('Esa categoría es de otro proyecto');
+    if (sectionId !== undefined && (await this.sectionProject(sectionId)) !== projectId) throw new NotFound('That category belongs to another project');
     const now = Date.now();
     const [res] = await this.db.batch([
       this.db
@@ -507,10 +507,10 @@ export class Store {
     const mine = await this.need(projectId, 'share');
     await this.getProject(projectId);
     const l = login.toLowerCase();
-    if (l === ownerLogin.toLowerCase()) throw new Forbidden('Ese es el dueño: ya tiene acceso');
-    if (!canAssign(mine, role)) throw new Forbidden('Un admin solo puede dar roles hasta admin');
+    if (l === ownerLogin.toLowerCase()) throw new Forbidden('That is the owner: they already have access');
+    if (!canAssign(mine, role)) throw new Forbidden('An admin can only grant roles up to admin');
     const current = await this.memberRole(projectId, l);
-    if (current && !canAssign(mine, current)) throw new Forbidden('No puedes cambiar a un propietario');
+    if (current && !canAssign(mine, current)) throw new Forbidden('You cannot change an owner');
     await this.db.batch([
       this.db
         .prepare(
@@ -525,7 +525,7 @@ export class Store {
   async setRole(projectId: string, login: string, role: Role, ownerLogin: string) {
     if (!(await this.memberRole(projectId, login.toLowerCase()))) {
       await this.check(projectId);
-      throw new NotFound('No estaba compartido con esa cuenta');
+      throw new NotFound('It was not shared with that account');
     }
     await this.addMember(projectId, login, role, ownerLogin);
   }
@@ -534,8 +534,8 @@ export class Store {
     const mine = await this.need(projectId, 'share');
     const l = login.toLowerCase();
     const current = await this.memberRole(projectId, l);
-    if (!current) throw new NotFound('No estaba compartido con esa cuenta');
-    if (!canAssign(mine, current)) throw new Forbidden('No puedes quitar a un propietario');
+    if (!current) throw new NotFound('It was not shared with that account');
+    if (!canAssign(mine, current)) throw new Forbidden('You cannot remove an owner');
     await this.db.batch([
       this.db.prepare('DELETE FROM project_members WHERE project_id = ? AND login = ?').bind(projectId, l),
       this.db.prepare('DELETE FROM presence WHERE project_id = ? AND login = ?').bind(projectId, l),

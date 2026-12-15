@@ -29,7 +29,7 @@ export function page(title: string, body: string, status = 200, headers: Headers
   h.set('X-Frame-Options', 'DENY');
   h.set('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action ${formAction}`);
   return new Response(
-    `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escape(title)} · TODO-AI</title>
 <style>
   :root { color-scheme: light dark; --bg: #f6f5f2; --card: #fff; --text: #1f2328; --muted: #6b7079; --line: #e6e3dd; --accent: #2f6fd6; }

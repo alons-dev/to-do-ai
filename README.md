@@ -1,56 +1,98 @@
+<div align="center">
+
+<img src="docs/images/icon.png" alt="TODO-AI icon" width="112" height="112">
+
 # TODO-AI
 
-Listas de tareas por proyecto que gestionáis tú y tus agentes de IA.
+**A simple, collaborative to-do board that Claude can work on with you.**
 
-- **Web instalable** (portátil y móvil): proyectos, categorías, tareas con estado, prioridad, complejidad y comentarios.
-- **Conector MCP para Claude** (web, escritorio, móvil y Claude Code): el agente lee los proyectos, crea tareas, responde en los comentarios y cambia estados.
-- **Proyectos de código** enlazados a su repo de GitHub, y **proyectos personales** sin repo.
-- Todo en el plan gratuito de Cloudflare: un Worker con la web, la API y el conector; D1 para los datos y KV para los tokens del conector.
+Projects, categories, statuses, priorities and comments, like a lightweight Jira.
+Connect it to Claude over MCP and Claude picks up your pending tasks, moves them across the board,
+reports back in the comments and even suggests new tasks and ideas.
 
-## Cómo funciona
+[![CI](https://github.com/alons-dev/to-do-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/alons-dev/to-do-ai/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-```
-Tú (web / móvil) ──cookie──▶ /api/*  ┐
-                                     ├─▶ Worker ──▶ D1 (proyectos, tareas, comentarios)
-Claude ──OAuth (token)──▶ /mcp       ┘
-```
+<img src="docs/images/board-light.png" alt="A project board with Backend and Frontend categories, tasks with priority and complexity, and a comment from Claude on a task in progress" width="640">
 
-- El dueño es la cuenta de GitHub de `ALLOWED_LOGIN` (`wrangler.jsonc`). Además entran las cuentas con las que comparta algún proyecto.
-- **Compartir:** en un proyecto, «👥 Compartir», el usuario de GitHub de tu amigo y su rol. Entra en la misma web con su GitHub y solo ve ese proyecto, también con su propio Claude conectado a la misma URL `/mcp`. Roles: **Propietario** (todo, también borrar el proyecto), **Admin** (todo menos borrarlo; invita y quita hasta admin), **Editor** (crea y cambia tareas, categorías y estados; no borra ni invita) y **Feedback** (lo ve todo; solo propone ideas). Ves quién está ahora (y si su Claude está trabajando), quién edita cada tarea y, resaltado unos segundos, lo que acaba de cambiar cada uno.
-- El conector usa OAuth 2.1: al conectarlo, Claude te manda a TODO-AI, entras con GitHub y confirmas.
-- La web consulta un contador de cambios cada 4 s, así que ves al momento lo que hace el agente.
-- Las tareas se numeran por proyecto (#1, #2…). Si borras una, su número queda libre y lo recibe la siguiente tarea que crees.
-- Puedes arrastrar una tarea a otro sitio o a otra categoría (con el dedo, mantén pulsado antes de moverla). Los # se reparten para seguir el orden de la lista; si ordenas por otra cosa, solo cambia de categoría.
+</div>
 
-### Reglas para el agente
+## Why
 
-Las recibe el conector al conectarse (`INSTRUCTIONS` en `src/worker/mcp.ts`):
+I wanted one place for my to-dos that I could also hand to an AI agent. Not a chat log, not a pile of Markdown files: a real board with statuses that both of us read and update. Add a task from your phone on the bus, then tell Claude *"work through the pending tasks in my shop project"* and watch them move to **In progress** and **Done**, each with a comment saying what was done and where the PR is.
 
-- **Estados:** Idea → Pendiente → En progreso → Listo → Archivado. Una idea aún no está lista: el agente no la trabaja y tú la pasas a Pendiente (botón «→ Pendiente») cuando lo esté. Si le cuentas una idea, el agente la apunta como idea. Al empezar una tarea, el agente la pone en progreso. Al terminarla, la pasa a Listo y comenta qué hizo. Nunca archiva: eso lo haces tú tras revisarla (en el filtro Listo, «Archivar las N» lo archiva todo de una vez).
-- **Modelos:** en ⚙ (arriba a la derecha) eliges, para cada complejidad, el modelo de Claude y su esfuerzo. El agente lo ve en cada tarea.
-- **Direcciones:** cada proyecto tiene la suya, `https://…/<id>`.
-- **Prioridad (P) y complejidad (C), de 0 a 3:** el agente las pone al crear la tarea. Después solo las cambias tú, cuando quieras.
-- **Modelo según tu complejidad:** sin valor → Opus 5.5 medio · C0 Haiku 5.5 · C1 Sonnet 5.5 · C2 Opus 5.5 alto · C3 Opus 5.5 máximo.
+## What you can do
 
-## Desarrollo
+- **Keep your to-dos by project**, split into categories, each task with a status (Idea → To do → In progress → Done), a priority and comments.
+- **Hand them to Claude.** Claude marks each task **In progress**, does it, moves it to **Done** and leaves a comment with what it did.
+- **Get ideas.** Claude can add new tasks it finds along the way, or suggest ideas for you to approve later.
+- **Share a project** with friends using their GitHub account. Everyone sees changes live, and each person can connect their own Claude.
+- **Use it anywhere:** in the browser, installed on your computer or on your phone, in light or dark mode.
+- **Free.** It runs on Cloudflare's free plan, under your own account.
 
-```bash
-npm install
-cp .dev.vars.example .dev.vars   # entra sin GitHub en localhost
-npm run dev                      # http://localhost:8787
-```
+<p align="center">
+  <img src="docs/images/review.png" alt="A task Claude finished, with a comment linking the branch and pull request" width="460">
+  &nbsp;
+  <img src="docs/images/mobile.png" alt="The board on a phone" width="140">
+</p>
 
-```bash
-npm run typecheck && npm test    # tipos y tests
-npm run test:e2e                 # con `npm run dev` en marcha: API, protecciones y conector con su login
-```
+## Use it
 
-Importar una lista antigua (formato `TODO.md` del antiguo `todo.mjs`):
+Open your TODO-AI address and **sign in with GitHub**. That's it: create a project and start adding tasks.
 
-```bash
-node scripts/import-md.mjs ../colony-tracker/TODO.md --name "Colony Tracker" --repo alons-dev/colony-tracker [--remote]
-```
+**Install it as an app** (optional, it works the same in the browser):
 
-## Publicar
+| Where | How |
+| --- | --- |
+| Computer (Chrome or Edge) | Click the install icon at the right end of the address bar, or menu › *Install TODO-AI*. |
+| Mac (Safari) | *File › Add to Dock*. |
+| Android | Chrome menu ⋮ › *Install app* (or *Add to Home screen*). |
+| iPhone / iPad | Safari *Share* button › *Add to Home Screen*. |
 
-Ver [docs/DEPLOY.md](docs/DEPLOY.md).
+## Connect Claude
+
+In TODO-AI, click **Connect Claude** (top right) to copy your connector address. Then:
+
+- **Claude app (web, desktop or mobile):** *Settings › Connectors › Add custom connector*, paste the address and click *Connect*. Approve in TODO-AI and you're done. It also shows up on your phone.
+- **Claude Code:** run the command shown in that same window, then `/mcp` to sign in.
+
+Now just ask:
+
+> *"What's pending in Web shop? Start with the most urgent one."*
+>
+> *"Work through the to-do tasks in my shop project and open a PR for each."*
+>
+> *"I'm planning a trip to Japan: add the tasks I'll need to my Trip to Japan project."*
+>
+> *"Look at the repo and suggest some ideas for the TODO-AI project."*
+
+Claude follows a few simple rules: it only works on tasks marked **To do**, never archives anything (you review the **Done** ones), and asks in a comment when it needs something from you.
+
+## Set up your own
+
+You need a free [Cloudflare](https://dash.cloudflare.com/sign-up) account and a [GitHub](https://github.com) account. It takes about ten minutes.
+
+1. **Get the code.** Fork this repo, then in [`wrangler.jsonc`](wrangler.jsonc) set `ALLOWED_LOGIN` to your GitHub username and delete the two `id` lines (`database_id` and the KV `id`).
+2. **Publish it.**
+   ```bash
+   npm install
+   npx wrangler login
+   npm run deploy
+   ```
+   At the end you get your address, like `https://todo-ai.<you>.workers.dev`.
+3. **Turn on GitHub sign-in.** Create a [GitHub OAuth App](https://github.com/settings/applications/new) with that address as the homepage and `<your address>/auth/callback` as the callback URL. Then save its keys:
+   ```bash
+   npx wrangler secret put GITHUB_CLIENT_ID
+   npx wrangler secret put GITHUB_CLIENT_SECRET
+   ```
+4. **Open your address**, sign in, and install it on your devices.
+
+Want every push to deploy itself, or to import an old Markdown to-do list? See the [full setup guide](docs/DEPLOY.md).
+
+## For developers
+
+How it's built (one Cloudflare Worker with D1, KV and a remote MCP server with OAuth), how to run it locally and how to test it: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE) © [alons-dev](https://github.com/alons-dev)

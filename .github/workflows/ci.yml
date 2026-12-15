@@ -45,8 +45,8 @@ jobs:
       - run: npm ci
       # Schema first: migrations only add, so new code never
       # starts against an unmigrated database.
-      - name: Migraciones D1
+      - name: Apply D1 migrations
         run: npx wrangler d1 migrations apply todo-ai --remote
       # `wrangler deploy` builds the web (build.command) before uploading.
-      - name: Publicar el Worker
+      - name: Deploy the Worker
         run: npx wrangler deploy

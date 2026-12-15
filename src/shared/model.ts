@@ -1,26 +1,25 @@
 // Model shared by the server (API and MCP connector), the web and the scripts.
 
-/** idea: not ready yet; moves to Pendiente when it is. */
+/** idea: not ready yet; moves to todo when it is. */
 export const STATUSES = ['idea', 'todo', 'doing', 'done', 'archived'] as const;
 export type Status = (typeof STATUSES)[number];
 export const STATUS_LABEL: Record<Status, string> = {
   idea: 'Idea',
-  todo: 'Pendiente',
-  doing: 'En progreso',
-  done: 'Listo',
-  archived: 'Archivado',
+  todo: 'To do',
+  doing: 'In progress',
+  done: 'Done',
+  archived: 'Archived',
 };
 
-export const PRIORITY = ['Urgente', 'Alta', 'Media', 'Baja'];
-export const COMPLEXITY = ['Muy simple', 'Simple', 'Compleja', 'Muy compleja'];
+export const PRIORITY = ['Urgent', 'High', 'Medium', 'Low'];
+export const COMPLEXITY = ['Very simple', 'Simple', 'Complex', 'Very complex'];
 
 // ── Model the agent uses for each task, by its complexity ──
-// For each complexity the owner picks a Claude model and its effort (Ajustes).
+// For each complexity the owner picks a Claude model and its effort (Settings).
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Effort = (typeof EFFORTS)[number];
-export const EFFORT_LABEL: Record<Effort, string> = { low: 'bajo', medium: 'medio', high: 'alto', xhigh: 'muy alto', max: 'máximo' };
-const EFFORT_EN: Record<Effort, string> = { low: 'low', medium: 'medium', high: 'high', xhigh: 'extra high', max: 'max' };
+export const EFFORT_LABEL: Record<Effort, string> = { low: 'low', medium: 'medium', high: 'high', xhigh: 'extra high', max: 'max' };
 
 export interface ClaudeModel {
   id: string;
@@ -70,10 +69,10 @@ export const DEFAULT_MODELS: ModelMap = {
 };
 export const complexityKey = (c: number | null): ComplexityKey => (c === null ? 'none' : (String(c) as ComplexityKey));
 const modelName = (id: string) => CLAUDE_MODELS.find((m) => m.id === id)?.name ?? id;
-/** «Opus 5.5 · esfuerzo alto» (as the web shows it). */
-export const modelLabel = (m: ModelChoice) => modelName(m.model) + (m.effort ? ` · esfuerzo ${EFFORT_LABEL[m.effort]}` : '');
+/** «Opus 5.5 · high effort» (as the web shows it). */
+export const modelLabel = (m: ModelChoice) => modelName(m.model) + (m.effort ? ` · ${EFFORT_LABEL[m.effort]} effort` : '');
 /** For the agent's instructions: «Opus 5.5 (claude-opus-5-5), high effort». */
-export const modelLabelEn = (m: ModelChoice) => `${modelName(m.model)} (${m.model})${m.effort ? `, ${EFFORT_EN[m.effort]} effort` : ''}`;
+export const modelLabelEn = (m: ModelChoice) => `${modelName(m.model)} (${m.model})${m.effort ? `, ${EFFORT_LABEL[m.effort]} effort` : ''}`;
 export const modelFor = (c: number | null, models: ModelMap = DEFAULT_MODELS) => modelLabel(models[complexityKey(c)] ?? DEFAULT_MODELS[complexityKey(c)]);
 
 // ── Roles in a shared project ──
@@ -82,12 +81,12 @@ export const modelFor = (c: number | null, models: ModelMap = DEFAULT_MODELS) =>
 // feedback: sees everything, but can only propose ideas.
 export const ROLES = ['owner', 'admin', 'editor', 'feedback'] as const;
 export type Role = (typeof ROLES)[number];
-export const ROLE_LABEL: Record<Role, string> = { owner: 'Propietario', admin: 'Admin', editor: 'Editor', feedback: 'Feedback' };
+export const ROLE_LABEL: Record<Role, string> = { owner: 'Owner', admin: 'Admin', editor: 'Editor', feedback: 'Feedback' };
 export const ROLE_HELP: Record<Role, string> = {
-  owner: 'Todo, también borrar el proyecto',
-  admin: 'Todo menos borrar el proyecto',
-  editor: 'Crea y cambia tareas y categorías; no borra ni invita',
-  feedback: 'Lo ve todo; solo propone ideas',
+  owner: 'Everything, including deleting the project',
+  admin: 'Everything but deleting the project',
+  editor: 'Creates and changes tasks and categories; cannot delete or invite',
+  feedback: 'Sees everything; can only propose ideas',
 };
 const RANK: Record<Role, number> = { feedback: 0, editor: 1, admin: 2, owner: 3 };
 /** What can be done in a project. */
@@ -139,7 +138,7 @@ export interface Section {
   id: number;
   name: string;
   position: number;
-  /** Status filter it was created in from the web: while empty, it shows there and in «Todas». */
+  /** Status filter it was created in from the web: while empty, it shows there and in «All». */
   status: Status | null;
   tasks: Task[];
 }
@@ -190,10 +189,10 @@ export const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$
 
 export const emptyCounts = (): Counts => ({ idea: 0, todo: 0, doing: 0, done: 0, archived: 0 });
 
-/** Readable id from the name, without repeating existing ones. */
 /** App routes: a project cannot have these ids (its list lives at /<id>). */
 export const RESERVED_IDS = ['api', 'auth', 'authorize', 'oauth', 'mcp', 'assets', 'index', 'icon', 'favicon', 'robots', 'manifest'];
 
+/** Readable id from the name, without repeating existing ones. */
 export function slug(name: string, taken: Iterable<string>): string {
   const base =
     name
@@ -202,7 +201,7 @@ export function slug(name: string, taken: Iterable<string>): string {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
-      .slice(0, 40) || 'proyecto';
+      .slice(0, 40) || 'project';
   // A project's list lives at /<id>: it cannot be named like an app route.
   const used = new Set([...taken, ...RESERVED_IDS]);
   let id = base;
@@ -286,12 +285,12 @@ export function toMarkdown(
   const shared = !!members?.length;
   const info = [
     `id: ${project.id}`,
-    project.kind === 'code' ? `proyecto de código${project.repo ? ` · repo: https://github.com/${project.repo}` : ''}` : 'proyecto personal (sin repo)',
+    project.kind === 'code' ? `code project${project.repo ? ` · repo: https://github.com/${project.repo}` : ''}` : 'personal project (no repo)',
   ];
   if (shared) {
-    const people = [...(opts.owner ? [`@${opts.owner} (dueño)`] : []), ...members!.map((m) => `@${m.login} (${m.role})`)];
-    info.push(`compartido: ${people.join(', ')}`);
-    if (role && role !== 'owner') info.push(`tu rol: ${role}`);
+    const people = [...(opts.owner ? [`@${opts.owner} (owner)`] : []), ...members!.map((m) => `@${m.login} (${m.role})`)];
+    info.push(`shared: ${people.join(', ')}`);
+    if (role && role !== 'owner') info.push(`your role: ${role}`);
   }
   const models = opts.models === true ? DEFAULT_MODELS : opts.models || null;
   // In a shared project, each comment says who wrote it.
@@ -305,10 +304,10 @@ export function toMarkdown(
   for (const s of sections) {
     const tasks = s.tasks.filter((t) => opts.archived || t.status !== 'archived');
     out.push('', `## ${oneLine(s.name)}`, '');
-    if (!tasks.length) out.push('_(sin tareas)_');
+    if (!tasks.length) out.push('_(no tasks)_');
     for (const t of tasks) {
       const meta = META_KEYS.filter((k) => t[k] !== null).map((k) => `${k}=${t[k]}`);
-      const model = models && (t.status === 'todo' || t.status === 'doing') ? ` (modelo: ${modelFor(t.c, models)})` : '';
+      const model = models && (t.status === 'todo' || t.status === 'doing') ? ` (model: ${modelFor(t.c, models)})` : '';
       out.push(`- [${TO_MARK[t.status]}] #${t.number} ${oneLine(t.text)}${meta.length ? ` <!-- ${meta.join(' ')} -->` : ''}${model}`);
       for (const c of t.comments) out.push(`  - ${who(c)}${oneLine(c.text)}`);
     }

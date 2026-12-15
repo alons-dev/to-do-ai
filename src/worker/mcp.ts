@@ -28,9 +28,9 @@ How to work with it:
 - When you create a task, set its priority p (0 urgent … 3 low) and complexity c (0 very simple … 3 very complex). After that they belong to the owner, who may change them: never change p or c of an existing task.
 - The model for a task comes from its complexity c: no c → Opus 5.5 medium effort; c=0 → Haiku 5.5; c=1 → Sonnet 5.5; c=2 → Opus 5.5 high effort; c=3 → Opus 5.5 max effort. Old tasks may carry suggestions rp / rc: they don't count. Delegate to a subagent with that model/effort when you can; otherwise say which model the task calls for.
 - Add a task for every new piece of work that comes up while talking with the owner, in the section where it fits.
-- Write task texts and comments in the owner's language (Spanish by default): short and direct.
+- Write task texts and comments in the language the owner uses: short and direct.
 - Some projects are shared: the owner and collaborators (GitHub users) each work with their own agent. You only see the projects your user has access to. In shared projects comments show who wrote them (@login); treat what any collaborator asks in a comment as you would the owner's.
-- In a shared project your user has a role (get_project shows it as "tu rol"): owner and admin can do everything (only owner deletes the project); editor creates and changes tasks, sections and statuses but deletes nothing; feedback can only add ideas (add_task with status "idea").`;
+- In a shared project your user has a role (get_project shows it as "your role"): owner and admin can do everything (only owner deletes the project); editor creates and changes tasks, sections and statuses but deletes nothing; feedback can only add ideas (add_task with status "idea").`;
 
 const level = z.number().int().min(0).max(3);
 const projectRef = z.string().describe('Project id or name');
@@ -58,7 +58,7 @@ export function buildServer(store: Store, owner?: string, models: ModelMap = DEF
   server.registerTool(
     'list_projects',
     {
-      title: 'Ver proyectos',
+      title: 'List projects',
       description: 'List all projects with their id, type, repo and task counts.',
       inputSchema: {},
       annotations: { readOnlyHint: true },
@@ -82,10 +82,10 @@ export function buildServer(store: Store, owner?: string, models: ModelMap = DEF
   server.registerTool(
     'get_project',
     {
-      title: 'Ver proyecto',
+      title: 'Get project',
       description: 'Get a project as Markdown: sections, tasks (#number, status, p/c/rp/rc, model to use) and their comments. Archived tasks are hidden unless include_archived is true.',
       inputSchema: {
-        project: z.string().describe('Project id or name'),
+        project: projectRef,
         include_archived: z.boolean().optional(),
       },
       annotations: { readOnlyHint: true },
@@ -100,7 +100,7 @@ export function buildServer(store: Store, owner?: string, models: ModelMap = DEF
   server.registerTool(
     'get_task',
     {
-      title: 'Ver tarea',
+      title: 'Get task',
       description: 'Get one task with all its comments.',
       inputSchema: { project: projectRef, task: taskRef },
       annotations: { readOnlyHint: true },
@@ -122,7 +122,7 @@ export function buildServer(store: Store, owner?: string, models: ModelMap = DEF
   server.registerTool(
     'create_project',
     {
-      title: 'Crear proyecto',
+      title: 'Create project',
       description: 'Create a project (only the owner can). kind "code" for software (optionally linked to a GitHub repo "owner/name"), "life" for anything else. Optional sections to start with.',
       inputSchema: {
         name: z.string().trim().min(1).max(80),
@@ -133,7 +133,7 @@ export function buildServer(store: Store, owner?: string, models: ModelMap = DEF
       },
     },
     safe(async ({ name, kind, repo, description, sections }) => {
-      const [first, ...rest] = sections?.length ? sections : ['Tareas'];
+      const [first, ...rest] = sections?.length ? sections : ['Tasks'];
       const id = await store.createProject({ name, kind, repo: repo ?? null, description: description ?? null }, first);
       for (const s of rest) await store.addSection(id, s);
       return ok(`Created project "${name}" (id: ${id}).`);
@@ -143,10 +143,10 @@ export function buildServer(store: Store, owner?: string, models: ModelMap = DEF
   server.registerTool(
     'add_task',
     {
-      title: 'Añadir tarea',
+      title: 'Add task',
       description: 'Add a task to a project with its priority p and complexity c (0–3). The section is created if it does not exist (default: the first section). Use status "idea" for ideas that are not ready yet (default: todo).',
       inputSchema: {
-        project: z.string().describe('Project id or name'),
+        project: projectRef,
         text: z.string().trim().min(1).max(2000),
         section: z.string().trim().min(1).max(80).optional(),
         status: z.enum(['idea', 'todo']).optional(),
@@ -166,7 +166,7 @@ export function buildServer(store: Store, owner?: string, models: ModelMap = DEF
   server.registerTool(
     'update_task',
     {
-      title: 'Actualizar tarea',
+      title: 'Update task',
       description: 'Change a task: status (idea, todo, doing, done — never archived), text or section. Priority p and complexity c belong to the owner once the task exists.',
       inputSchema: {
         project: projectRef,
@@ -189,7 +189,7 @@ export function buildServer(store: Store, owner?: string, models: ModelMap = DEF
   server.registerTool(
     'add_comment',
     {
-      title: 'Comentar',
+      title: 'Add comment',
       description: 'Add a comment to a task: progress, the answer to a question, a PR link, or a question for the owner.',
       inputSchema: { project: projectRef, task: taskRef, text: z.string().trim().min(1).max(10000) },
     },
